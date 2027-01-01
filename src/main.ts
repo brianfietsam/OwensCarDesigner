@@ -8,6 +8,7 @@ import { PRESETS } from './model/presets';
 import { changeBody, decode, encode, fromPreset, LIMITS, randomSpec, reconcile, sanitize, type CarSpec } from './model/spec';
 import { chips, el, group, options, slider, swatches, toggle } from './ui/controls';
 import { ICON } from './ui/icons';
+import { checkForUpdate, install, installWay, restart, startPwa, updatable } from './ui/pwa';
 import { silhouette } from './ui/silhouette';
 import { rev } from './ui/sound';
 import { Viewer, type View } from './ui/viewer';
@@ -75,6 +76,7 @@ function drawTools(): void {
     return x;
   };
   $('tools').replaceChildren(
+    ...(installWay() ? [b('install', 'Install the app', openInstall)] : []),
     b('undo', 'Undo', () => step(true), { off: !past.length }), b('redo', 'Redo', () => step(false), { off: !future.length }),
     b('light', 'Headlights', () => { viewer?.setLights(!viewer.lightsOn); drawTools(); }, { on: !!viewer?.lightsOn }),
     b('sound', 'Rev the engine', () => { try { rev(O.byId(O.ENGINES, spec.engine)); } catch { toast('Sound is not available here'); } }),
@@ -212,6 +214,12 @@ function openExport(): void {
   );
 }
 
+function openInstall(): void {
+  if (installWay() === 'prompt') { void install(); return; }
+  dialog(el('h1', { textContent: "Install Owen's Car Designer" }), el('p', { textContent: 'It gets its own icon, works without internet and updates itself.' }),
+    el('ol', {}, el('li', {}, 'Tap the ', el('b', { textContent: 'Share' }), ' button in your browser.'), el('li', {}, 'Choose ', el('b', { textContent: 'Add to Home Screen' }), '.')));
+}
+
 interface Saved { spec: CarSpec; pic: string }
 function openGarage(): void {
   settle();
@@ -236,8 +244,15 @@ function openGarage(): void {
   const env = embedded ? 'Preview' : /^(localhost|127\.)/.test(location.hostname) ? 'Local' : location.pathname.includes('/dev/') ? 'Development' : 'Production';
   const about = el('dl', { cls: 'about' });
   for (const [k, v] of [['Version', __VERSION__], ['Commit', __COMMIT__], ['Environment', env], ['Build date', __BUILT__]]) about.append(el('dt', { textContent: k }), el('dd', { textContent: v }));
+  const upd = el('button', { cls: 'btn', type: 'button', textContent: 'Check for updates' });
+  upd.onclick = async () => {
+    upd.disabled = true; upd.textContent = 'Checking…';
+    const r = await checkForUpdate();
+    upd.disabled = false; upd.textContent = r === 'ready' ? 'Restart to update' : 'Check for updates';
+    if (r === 'ready') upd.onclick = restart; else toast(r === 'current' ? 'You have the newest version' : 'Could not check. Are you online?');
+  };
   const d = dialog(el('h1', { textContent: 'Garage' }), grid, el('div', { cls: 'row', style: 'margin:0 0 16px' } as never, save, el('button', { cls: 'btn', type: 'button', textContent: embedded ? 'Copy car code' : 'Copy link', onclick: () => void copyCar() })),
-    el('div', { cls: 'paste' }, inp, el('button', { cls: 'btn', type: 'button', textContent: 'Open', onclick: open })), el('details', {}, el('summary', { textContent: `About Car Designer ${__VERSION__}` }), about));
+    el('div', { cls: 'paste' }, inp, el('button', { cls: 'btn', type: 'button', textContent: 'Open', onclick: open })), el('details', {}, el('summary', { textContent: `About Owen's Car Designer ${__VERSION__}` }), about, ...(updatable() ? [el('div', { cls: 'row' }, upd)] : [])));
   draw();
 }
 
@@ -251,6 +266,17 @@ addEventListener('keydown', (e) => {
   if (k === 'z' || k === 'y') { e.preventDefault(); step(k === 'z' && !e.shiftKey); }
 });
 addEventListener('pagehide', settle);
+// The installed app opens car links in the window it already has, which only changes the address.
+addEventListener('hashchange', () => {
+  const s = location.hash.startsWith('#car=') ? decode(location.hash.slice(5)) : null;
+  if (!s) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  document.querySelector<HTMLDialogElement>('dialog[open]')?.close(); replace(s);
+});
 
 viewer?.update(spec, true);
 drawAll();
+startPwa({ changed: drawTools, ready: () => toast('An update is ready', ['Restart', restart]), save: () => { settle(); store.set('car', spec); } });
+const seen = `version:${location.pathname}`, last = store.get(seen, ''); // Dev and Production share storage
+if (last && last !== __VERSION__) toast(`Updated to version ${__VERSION__}`);
+store.set(seen, __VERSION__);

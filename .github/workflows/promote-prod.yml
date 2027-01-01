@@ -1,4 +1,4 @@
-name: Promote Car Designer > Prod
+name: Promote Owen's Car Designer > Prod
 on:
   workflow_dispatch:
     inputs:
@@ -25,6 +25,7 @@ jobs:
           git config user.email github-actions@users.noreply.github.com
           find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .nojekyll ! -name dev -exec rm -rf {} +
           cp -r dev/. .
+          sed -i 's/Car Designer Dev"/Car Designer"/' manifest.webmanifest
           git add -A && (git diff --cached --quiet || git commit -m "deploy: prod $HAVE")
           git push origin gh-pages
           echo "Production now runs $HAVE" >> "$GITHUB_STEP_SUMMARY"
