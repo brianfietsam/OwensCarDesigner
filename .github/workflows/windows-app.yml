@@ -1,0 +1,78 @@
+name: Windows app
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-app-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npx vitest run test/desktop.test.ts
+      - run: npm ci
+        working-directory: desktop
+      - name: Build the installer, and an older one to update from
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run dist
+          node build.mjs 0.0.1 release-old
+          ls -l release release-old
+      - name: Install the older app, let it update itself, then send a car to BeamNG
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          Start-Process -Wait release-old/Owens-Car-Designer-Setup.exe -ArgumentList '/S'
+          $exe = "$env:LOCALAPPDATA\Programs\owens-car-designer\OwensCarDesigner.exe"
+          if (!(Test-Path $exe)) { Get-ChildItem "$env:LOCALAPPDATA\Programs"; throw 'The app was not installed' }
+          if (!(Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter "Owen's Car Designer.lnk")) { throw 'No Start menu entry' }
+          node smoke.mjs update $exe release; if ($LASTEXITCODE) { exit 1 }
+          node smoke.mjs app $exe; if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-app
+          path: |
+            desktop/smoke-*.png
+            desktop/release/Owens-Car-Designer-Setup.exe
+            desktop/release/Owens-Car-Designer-Setup.exe.blockmap
+            desktop/release/latest.yml
+          retention-days: 7
+  release:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: windows-app, path: app }
+      - name: Publish the tested installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="v$(node -p "require('./package.json').version")"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG is already published. Raise the version to release again." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          DIR=$(dirname "$(find app -name latest.yml)")
+          gh release create "$TAG" --target "$GITHUB_SHA" --latest --title "Owen's Car Designer ${TAG#v}" \
+            --notes "Download **Owens-Car-Designer-Setup.exe** and open it. If Windows says it protected your PC, choose More info, then Run anyway. Installed apps update themselves." \
+            "$DIR/Owens-Car-Designer-Setup.exe" "$DIR/Owens-Car-Designer-Setup.exe.blockmap" "$DIR/latest.yml"

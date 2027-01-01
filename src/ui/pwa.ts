@@ -18,17 +18,21 @@ const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navig
 let hooks: Hooks | null = null, offer: InstallEvent | null = null, reg: ServiceWorkerRegistration | null = null;
 let stale = false, touched = false, hiddenAt = 0;
 
-/** How this device installs the app: its own prompt, by hand from the share menu, or not at all. */
-export const installWay = (): 'prompt' | 'share' | null => (!hooks || standalone() ? null : offer ? 'prompt' : apple ? 'share' : null);
+/** Always the newest Windows installer. */
+export const INSTALLER = 'https://github.com/brianfietsam/OwensCarDesigner/releases/latest/download/Owens-Car-Designer-Setup.exe';
+const windows = /Windows NT/.test(navigator.userAgent);
+/** How this device installs the app: the Windows installer, its own prompt, by hand from the share menu, or not at all. */
+export const installWay = (): 'windows' | 'prompt' | 'share' | null => (!hooks || window.desktop ? null : windows ? 'windows' : standalone() ? null : offer ? 'prompt' : apple ? 'share' : null);
 export async function install(): Promise<void> {
   const o = offer; offer = null; // a prompt works only once
   await o?.prompt(); hooks?.changed();
 }
-export const updatable = (): boolean => !!reg;
-export function restart(): void { hooks?.save(); location.reload(); }
+export const updatable = (): boolean => !!reg || !!window.desktop;
+export function restart(): void { hooks?.save(); if (window.desktop) void window.desktop.installUpdate(); else location.reload(); }
 
 /** Resolves once any new version has been fully downloaded. */
 export async function checkForUpdate(): Promise<Check> {
+  if (window.desktop) return window.desktop.checkForUpdate();
   if (stale) return 'ready';
   try {
     await reg!.update();
@@ -39,8 +43,9 @@ export async function checkForUpdate(): Promise<Check> {
 }
 
 export function startPwa(h: Hooks): void {
+  if (window.desktop) { hooks = h; window.desktop.onUpdateReady(h.ready); return; }
   if (import.meta.env.MODE !== 'production' || window.claude || !('serviceWorker' in navigator)) return;
-  hooks = h;
+  hooks = h; h.changed();
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); offer = e as InstallEvent; h.changed(); });
   addEventListener('appinstalled', () => { offer = null; h.changed(); });
   for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { touched = true; }, { capture: true, once: true });

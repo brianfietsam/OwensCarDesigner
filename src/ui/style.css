@@ -72,7 +72,7 @@ header>*{pointer-events:auto}
 .note{margin:0;font-size:14px;color:var(--soft)}
 
 #go{grid-area:go;padding:14px 20px;border-top:1px solid var(--line);display:flex;gap:8px;background:var(--card)}
-.btn{min-height:52px;border-radius:13px;padding:0 20px;font-weight:700;background:var(--fill);display:inline-flex;align-items:center;justify-content:center;gap:10px}
+.btn{min-height:52px;border-radius:13px;padding:0 20px;font-weight:700;background:var(--fill);display:inline-flex;align-items:center;justify-content:center;gap:10px;color:inherit;text-decoration:none}
 .btn{white-space:nowrap}#go .btn{padding:0 16px}.btn:hover{background:#e6e8ea}.btn svg{width:22px;height:22px;flex:none}
 .btn.go{background:var(--go);flex:1;font-size:17px}.btn.go:hover{background:#ffdf3d}.btn:disabled{opacity:.6}
 
