@@ -18,7 +18,7 @@ export function rows(table: unknown): { cells: Cell[]; props: Record<string, unk
 interface B { a: number; b: number; k: number; c: number; cr: number; L: number; L0: number; kind: 'n' | 's' | 'h'; lo: number; hi: number; kl: number; deform: number; factor: number }
 export class Sim {
   ids = new Map<string, number>(); x: Float64Array; v: Float64Array; m: Float64Array; beams: B[] = []; wheels: { name: string; o: number; i: number; R: number }[] = [];
-  steer = 0; input = 0; peak = 0; ground = true;
+  steer = 0; input = 0; peak = 0; ground = true; /** nodes that can stand on the ground, such as a trailer's jack */ feet: number[] = [];
   constructor(part: Part) {
     const ns = rows(part.nodes), n = ns.length;
     this.x = new Float64Array(n * 3); this.v = new Float64Array(n * 3); this.m = new Float64Array(n);
@@ -54,6 +54,7 @@ export class Sim {
         const i = n * 3, pen = w.R - x[i + 2];
         if (pen > 0) { const N2 = Math.max(0, (125000 * pen - 300 * v[i + 2]) * heavy); f[i + 2] += N2; f[i] -= 400 * heavy * v[i]; f[i + 1] -= 400 * heavy * v[i + 1]; }
       }
+      for (const n of this.feet) { const i = n * 3; if (x[i + 2] < 0) { f[i + 2] += Math.max(0, -4e5 * heavy * x[i + 2] - 5000 * heavy * v[i + 2]); f[i] -= 400 * heavy * v[i]; f[i + 1] -= 400 * heavy * v[i + 1]; } }
       for (let i = 0; i < m.length; i++) for (let k = 0; k < 3; k++) { const j = i * 3 + k; v[j] += (f[j] / m[i]) * DT; x[j] += v[j] * DT; }
     }
   }

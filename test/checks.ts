@@ -11,8 +11,8 @@ export const load = (s: CarSpec) => {
 };
 const str = (o: unknown) => String(o);
 
-/** Everything a finished mod must pass. Shared by several files so the runner can spread the simulation over cores. */
-export const checkMods = (specs: CarSpec[]) => describe.each(specs.map((s, i) => [`${i} ${s.name}`, s] as const))('mod: %s', (_n, s) => {
+/** The file itself: every name in it leads somewhere, and the game can tell which way is forward. */
+export function checkFile(s: CarSpec): void {
   const { slug, text, part } = load(s);
 
   it('has no dangling references', () => {
@@ -23,7 +23,7 @@ export const checkMods = (specs: CarSpec[]) => describe.each(specs.map((s, i) =>
     expect(new Set(pairs).size).toBe(pairs.length);
     for (const r of rows(part.triangles)) need(...r.cells);
     for (const r of rows(part.pressureWheels)) need(r.cells[3], r.cells[4], r.cells[6]);
-    for (const r of rows(part.camerasInternal)) need(...r.cells.slice(5));
+    for (const r of rows(part.camerasInternal ?? [[]])) need(...r.cells.slice(5));
     need(...(part.refNodes as string[][])[1]);
 
     const groups = new Set([...nodes.map((r) => str(r.props.group)), ...rows(part.pressureWheels).flatMap((r) => [str(r.cells[1]), str(r.cells[2])])]);
@@ -39,6 +39,13 @@ export const checkMods = (specs: CarSpec[]) => describe.each(specs.map((s, i) =>
     expect(l[0]).toBeGreaterThan(r[0]); expect(l[1]).toBe(r[1]); expect(l[2]).toBe(r[2]);
     expect(u[2]).toBeGreaterThan(r[2]); expect(u[0]).toBe(r[0]); expect(u[1]).toBe(r[1]);
   });
+}
+
+/** Everything a finished mod must pass. Shared by several files so the runner can spread the simulation over cores. */
+export const checkMods = (specs: CarSpec[]) => describe.each(specs.map((s, i) => [`${i} ${s.name}`, s] as const))('mod: %s', (_n, s) => {
+  const { part } = load(s);
+
+  checkFile(s);
 
   it('connects every wheel it should to a power source', () => {
     const pt = rows(part.powertrain), names = new Map(pt.map((r) => [str(r.cells[1]), r]));

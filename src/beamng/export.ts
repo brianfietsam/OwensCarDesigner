@@ -7,6 +7,7 @@ import { presetById } from '../model/presets';
 import type { CarSpec } from '../model/spec';
 import { buildDae, buildMaterials, gamePaint, glassOpacity, skinPng, solidPng } from './files';
 import { buildJbeam } from './jbeam';
+import { buildTrailerJbeam } from './trailer';
 
 /** Keys for the crazy-mode boosts. Players can change them in the game's own controls menu. */
 export const BOOST_KEY = 'y', JUMP_KEY = 'u';
@@ -22,7 +23,7 @@ export function buildMod(s: CarSpec, preview?: Uint8Array): { slug: string; file
   const drive = { fwd: 'FWD', rwd: 'RWD', awd: 'AWD' }[s.drive], box = byId(GEARBOXES, s.gearbox);
   const named = { Body: paints[0], Roof: paints[1], Accent: paints[2], ...Object.fromEntries(COLORS.map(([n, c]) => [n, gamePaint({ color: c, finish: 'metallic' })])) };
   const files: Record<string, Uint8Array> = {
-    [`${dir}/${slug}.jbeam`]: json(buildJbeam(s, car, slug, meshes)),
+    [`${dir}/${slug}.jbeam`]: json((p.trailer ? buildTrailerJbeam : buildJbeam)(s, car, slug, meshes)),
     [`${dir}/${slug}.dae`]: strToU8(buildDae(slug, meshes)),
     [`${dir}/main.materials.json`]: json(buildMaterials(s, slug)),
     [`${dir}/${slug}_palette1.color.png`]: solidPng(255, 0, 0),
@@ -30,8 +31,10 @@ export function buildMod(s: CarSpec, preview?: Uint8Array): { slug: string; file
     [`${dir}/${slug}_palette3.color.png`]: solidPng(0, 0, 255),
     [`${dir}/${slug}_glass_o.data.png`]: solidPng(glassOpacity(s), glassOpacity(s), glassOpacity(s)),
     [`${dir}/base.pc`]: json({ format: 2, model: slug, mainPartName: slug, parts: {}, vars: {}, paints }),
-    [`${dir}/info.json`]: json({ Name: s.name, Brand: "Owen's Car Designer", Author: "Owen's Car Designer", Type: 'Car', 'Body Style': p.name, Description: `${p.name} built in Owen's Car Designer`, default_pc: 'base', defaultPaintName1: 'Body', defaultPaintName2: 'Roof', defaultPaintName3: 'Accent', paints: named }),
-    [`${dir}/info_base.json`]: json({
+    [`${dir}/info.json`]: json({ Name: s.name, Brand: "Owen's Car Designer", Author: "Owen's Car Designer", Type: p.trailer ? 'Trailer' : 'Car', 'Body Style': p.name, Description: `${p.name} built in Owen's Car Designer`, default_pc: 'base', defaultPaintName1: 'Body', defaultPaintName2: 'Roof', defaultPaintName3: 'Accent', paints: named }),
+    [`${dir}/info_base.json`]: json(p.trailer ? {
+      Configuration: p.name, 'Config Type': 'Factory', Weight: perf.mass, Value: 1500 + perf.mass * 4, defaultPaintName1: 'Body', defaultPaintName2: 'Roof', defaultPaintName3: 'Accent',
+    } : {
       Configuration: byId(ENGINES, s.engine).name, 'Config Type': 'Factory', Drivetrain: drive, Transmission: box.type === 'auto' || box.type === 'ev' ? 'Automatic' : box.type === 'seq' ? 'Sequential' : 'Manual',
       Power: perf.hp, Torque: perf.nm, Weight: perf.mass, 'Top Speed': +(perf.top * 0.44704).toFixed(1), ...(Number.isFinite(perf.zero60) ? { '0-60 mph': +perf.zero60.toFixed(1) } : {}), Value: 15000 + perf.hp * 90,
       defaultPaintName1: 'Body', defaultPaintName2: 'Roof', defaultPaintName3: 'Accent',
@@ -39,7 +42,7 @@ export function buildMod(s: CarSpec, preview?: Uint8Array): { slug: string; file
   };
   const crazy = crazyOf(s);
   if (crazy.skin !== 'none') files[`${dir}/${slug}_skin.color.png`] = skinPng(crazy.skin);
-  if (crazy.boost) {
+  if (crazy.boost && !p.trailer) {
     const push = (v: string, t: number) => `if thrusters and thrusters.applyAccel then thrusters.applyAccel(${v}, ${t}) end`;
     files[`${dir}/input_actions_crazy.json`] = json({
       crazyBoost: { order: 1, onDown: push('vec3(obj:getDirectionVector()) * 35', 0.5), title: 'Rocket boost', desc: 'Shoves the car forward' },

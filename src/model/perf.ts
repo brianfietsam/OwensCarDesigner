@@ -3,6 +3,7 @@ import { crazyOf, GRIPS, HEFTS } from './crazy';
 import { presetById } from './presets';
 import { BRAKES, byId, ENGINES, GEARBOXES, TIRES, type Engine } from './options';
 import type { CarSpec } from './spec';
+import type { TrailerDef } from './trailers';
 
 const AIR = 1.2, G = 9.81;
 
@@ -22,7 +23,11 @@ function torqueAt(curve: [number, number][], rpm: number): number {
 
 export interface Perf { hp: number; nm: number; mass: number; zero60: number; top: number; quarter: number; limited: 'power' | 'gearing' }
 
+/** A trailer weighs its frame and whatever it carries. */
+export const cargoOf = (s: CarSpec): NonNullable<TrailerDef['cargo']> | null => (s.cargo && presetById(s.body).trailer?.cargo) || null;
+
 export function massOf(s: CarSpec): number {
+  if (presetById(s.body).trailer) return Math.round(Math.max(260, presetById(s.body).mass * s.length * s.width * (0.5 + 0.5 * s.height) * s.weight) + (cargoOf(s)?.mass ?? 0));
   const p = presetById(s.body), e = byId(ENGINES, s.engine);
   const size = s.length * s.width * (0.5 + 0.5 * s.height);
   const battery = e.kind === 'electric' ? 320 : 0;
@@ -45,6 +50,7 @@ export const tuneOf = (s: CarSpec): number => { const t = s.tune * crazyOf(s).po
 export const axleRatio = (s: CarSpec): number => s.finalDrive * (byId(ENGINES, s.engine).kind === 'electric' ? 2.5 : 1);
 
 export function performance(s: CarSpec): Perf {
+  if (presetById(s.body).trailer) return { hp: 0, nm: 0, mass: massOf(s), zero60: NaN, top: 0, quarter: NaN, limited: 'power' };
   const p = presetById(s.body), e = byId(ENGINES, s.engine), g = byId(GEARBOXES, s.gearbox), tire = byId(TIRES, s.tire);
   const mass = massOf(s), R = drivenRadius(s), curve = torqueCurve(e, tuneOf(s)), fd = axleRatio(s);
   let hp = 0;

@@ -1,7 +1,9 @@
 import { zlibSync } from 'fflate';
+import { LOADS } from '../geometry/loads';
 import type { Mesh } from '../geometry/mesh';
 import { crazyOf, FUN, SKIN_SIZE, skinPixels } from '../model/crazy';
 import { byId, FINISHES } from '../model/options';
+import { presetById } from '../model/presets';
 import type { CarSpec, Paint } from '../model/spec';
 
 /* ---------- textures ---------- */
@@ -80,6 +82,7 @@ export function buildMaterials(s: CarSpec, slug: string): Record<string, unknown
   flat('headlight_on', '#ffffff', 0, 0.2, { emissiveFactor: [1, 0.98, 0.94], emissiveIntensityNits: 15000 });
   flat('taillight_on', '#ff1420', 0, 0.2, { emissiveFactor: [1, 0.02, 0.03], emissiveIntensityNits: 4000 });
   if (crazy.on) for (const [n, [hex, metal, rough, glowing]] of Object.entries(FUN) as [string, readonly [string, number, number, number?]][]) flat(n, hex, metal, rough, glowing ? { emissiveFactor: linear(hex), emissiveIntensityNits: glowing } : {});
+  if (presetById(s.body).trailer) for (const [n, [hex, metal, rough]] of Object.entries(LOADS)) flat(n, hex, metal, rough);
   mat('glass', { baseColorFactor: [0.01, 0.015, 0.017, 1], metallicFactor: 0.1, roughnessFactor: 0, opacityMap: `${dir}_glass_o.data.png` }, { translucent: true, translucentBlendOp: 'PreMulAlpha', translucentRecvShadows: true, castShadows: false, doubleSided: true });
   return out;
 }
