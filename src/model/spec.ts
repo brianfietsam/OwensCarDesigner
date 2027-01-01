@@ -1,4 +1,5 @@
 import { PRESETS, presetById, type BodyPreset } from './presets';
+import { calm, crazyName, randomCrazy, sanitizeCrazy, type Crazy } from './crazy';
 import * as O from './options';
 
 export interface Paint { color: string; finish: string }
@@ -19,6 +20,7 @@ export interface CarSpec {
   rim: string; rimColor: string; rimSize: number; tireSize: number; tireWidth: number; tire: string; caliper: string;
   engine: string; tune: number; drive: 'fwd' | 'rwd' | 'awd'; gearbox: string; finalDrive: number;
   ride: number; stiffness: number; brakes: string; abs: boolean; weight: number;
+  crazy: Crazy;
 }
 
 export const LIMITS = {
@@ -43,7 +45,7 @@ export function fromPreset(p: BodyPreset): CarSpec {
     tint: 0.45,
     rim: k.rim ?? 'five', rimColor: '#b4b8bc', rimSize: p.rim, tireSize: 1, tireWidth: 1, tire: k.tire ?? 'street', caliper: '#c8102e',
     engine: p.engine, tune: 1, drive: p.drive, gearbox: p.gearbox, finalDrive: +Math.min(6.6, Math.max(3.6, 3.6 * (p.R / 0.35) * (p.mass > 2800 ? 1.25 : 1))).toFixed(2),
-    ride: 0, stiffness: 1, brakes: 'std', abs: true, weight: 1,
+    ride: 0, stiffness: 1, brakes: 'std', abs: true, weight: 1, crazy: calm(),
   };
 }
 
@@ -78,6 +80,7 @@ export function sanitize(raw: unknown): CarSpec {
   }
   if (typeof r.variant === 'string' && /^[a-z0-9]{1,16}$/.test(r.variant)) out.variant = r.variant;
   if (typeof r.name === 'string' && r.name.trim()) out.name = r.name.trim().slice(0, 32);
+  base.crazy = sanitizeCrazy(r.crazy);
   return reconcile(base);
 }
 
@@ -104,6 +107,9 @@ export function randomSpec(rnd: () => number = Math.random): CarSpec {
   s.tune = span(0.9, 1.7); s.stiffness = span(0.8, 1.6); s.ride = span(-0.04, 0.06);
   return reconcile(s);
 }
+
+/** Keep the car, change everything silly about it. */
+export const goCrazy = (s: CarSpec, rnd: () => number = Math.random): CarSpec => ({ ...s, name: crazyName(rnd), crazy: randomCrazy(rnd) });
 
 export const encode = (s: CarSpec): string => {
   const bytes = new TextEncoder().encode(JSON.stringify(s));

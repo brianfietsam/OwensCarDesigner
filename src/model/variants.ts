@@ -88,13 +88,13 @@ const nameFor = (s: CarSpec, made: string) => (AUTO.has(s.name) ? made : s.name)
 /** Swap the body but keep the paint, which is the part people are attached to. A livery stays with its variant. */
 export function changeBody(s: CarSpec, id: string): CarSpec {
   const n = fromPreset(presetById(id)), old = byId.get(s.variant);
-  if (old?.livery) return { ...n, name: nameFor(s, n.name) };
-  return { ...n, name: nameFor(s, n.name), paint: s.paint, roof: s.roof, accent: s.accent, twoTone: s.twoTone, rimColor: s.rimColor, caliper: s.caliper, tint: s.tint };
+  if (old?.livery) return { ...n, name: nameFor(s, n.name), crazy: s.crazy };
+  return { ...n, crazy: s.crazy, name: nameFor(s, n.name), paint: s.paint, roof: s.roof, accent: s.accent, twoTone: s.twoTone, rimColor: s.rimColor, caliper: s.caliper, tint: s.tint };
 }
 /** A variant sets its own paint only when that is the point of it; otherwise yours stays. */
 export function changeVariant(s: CarSpec, id: string): CarSpec {
   const n = makeVariant(s.body, id), made = byId.get(id)?.make(presetById(s.body)) ?? {}, mine = byId.get(s.variant)?.make(presetById(s.body)) ?? {};
-  return { ...n, name: nameFor(s, n.name), paint: made.paint || mine.paint ? n.paint : s.paint };
+  return { ...n, crazy: s.crazy, name: nameFor(s, n.name), paint: made.paint || mine.paint ? n.paint : s.paint };
 }
 
 /** Half the time a complete ready-made car in a fresh color, half the time anything goes. */

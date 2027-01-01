@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { buildCar, type CarModel } from '../geometry/car';
+import { bounds, buildCar, type CarModel } from '../geometry/car';
 import type { Mat, Mesh } from '../geometry/mesh';
+import { crazyOf, FUN, SKIN_SIZE, skinPixels } from '../model/crazy';
 import { byId, FINISHES } from '../model/options';
 import type { CarSpec, Paint } from '../model/spec';
 
@@ -42,7 +43,8 @@ export class Viewer {
   private floor: THREE.Mesh<THREE.CircleGeometry, THREE.ShaderMaterial>;
   private size = 4.6; private tall = 1.4; private sun = new THREE.DirectionalLight('#fff', 1.1); private midZ = 0.6; private midY = 0;
   private goal: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
-  private dirty = true; private bump = 0;
+  private dirty = true; private bump = 0; private boing = false;
+  private skins = new Map<string, THREE.DataTexture>();
   private bg = new THREE.Color('#d9d9d6'); private bgGoal = new THREE.Color('#d9d9d6');
   private beams = new THREE.Group();
   lightsOn = false;
@@ -98,15 +100,21 @@ export class Viewer {
   }
 
   private rebuild(s: CarSpec): void {
-    const first = !this.model, old = this.size;
+    const first = !this.model, old = this.size, wasTall = this.tall;
     this.model = buildCar(s);
     for (const c of [...this.car.children]) if (c !== this.beams) { this.car.remove(c); (c as THREE.Mesh).geometry.dispose(); }
     for (const p of this.model.parts) for (const m of p.meshes) this.car.add(this.mesh(m));
     const sh = this.model.shape;
     this.size = Math.max(sh.L, 3.9); this.tall = (sh.p.box?.z ?? sh.H) + sh.lift + 0.15;
     const r = Math.max(4, sh.L * 0.62); Object.assign(this.sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r }); this.sun.shadow.camera.updateProjectionMatrix(); this.midZ = this.tall * 0.44; this.midY = (sh.L / 2 - sh.y0);
-    this.floor.material.uniforms.s.value.set(sh.W / 2 + 0.05, sh.L / 2 + 0.05);
-    if (first) this.look('hero', true); else if (Math.abs(old - this.size) > 0.25) this.look('hero');
+    const foot = this.floor.material.uniforms.s.value as THREE.Vector2; foot.set(sh.W / 2 + 0.05, sh.L / 2 + 0.05);
+    this.boing = crazyOf(s).on;
+    if (this.boing) { // crazy cars can be any shape, so frame what was actually built
+      const { lo, hi } = bounds(this.model), l = hi[1] - lo[1], q = Math.max(4, l * 0.62, hi[2]);
+      this.size = Math.max(3.9, l, (hi[0] - lo[0]) * 1.15) * 1.07; this.tall = hi[2] + 0.1; this.midZ = this.tall * 0.46; this.midY = -(lo[1] + hi[1]) / 2; foot.set((hi[0] - lo[0]) / 2, l / 2);
+      Object.assign(this.sun.shadow.camera, { left: -q, right: q, top: q, bottom: -q }); this.sun.shadow.camera.updateProjectionMatrix();
+    }
+    if (first) this.look('hero', true); else if (Math.abs(old - this.size) > 0.25 || (this.boing && Math.abs(wasTall - this.tall) > 0.2)) this.look('hero');
     if (!first && !this.calm) this.bump = 1;
   }
 
@@ -114,11 +122,22 @@ export class Viewer {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(m.position, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(m.normal, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(m.uv, 2));
     g.setIndex(new THREE.BufferAttribute(m.index, 1));
     const o = new THREE.Mesh(g, this.material(m.mat));
     o.castShadow = m.mat !== 'glass';
     if (m.mat === 'glass') o.renderOrder = 2;
     return o;
+  }
+
+  private skin(id: string): THREE.DataTexture | null {
+    if (id === 'none') return null;
+    let t = this.skins.get(id);
+    if (!t) {
+      t = new THREE.DataTexture(skinPixels(id), SKIN_SIZE, SKIN_SIZE); this.skins.set(id, t);
+      Object.assign(t, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, colorSpace: THREE.SRGBColorSpace, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 8, needsUpdate: true });
+    }
+    return t;
   }
 
   private paint(s: CarSpec): void {
@@ -127,6 +146,10 @@ export class Viewer {
     };
     const coat = (m: Mat, p: Paint) => { const f = byId(FINISHES, p.finish); set(m, p.color, f.metallic, f.roughness, { clearcoat: f.clearcoat, clearcoatRoughness: f.ccRough }); };
     coat('paint', s.paint); coat('roof', s.roof); coat('accent', s.accent);
+    const crazy = crazyOf(s), skin = this.skin(crazy.skin);
+    if (skin) { const f = byId(FINISHES, s.paint.finish); set('paint', '#ffffff', f.metallic * 0.5, f.roughness, { clearcoat: f.clearcoat, clearcoatRoughness: f.ccRough }); }
+    this.material('paint').map = skin;
+    if (crazy.on) for (const [n, [color, metal, rough, glowing]] of Object.entries(FUN) as [Mat, readonly [string, number, number, number?]][]) { set(n, color, metal, rough, { clearcoat: glowing ? 0 : 0.5 }); if (glowing) { this.material(n).emissive.set(color); this.material(n).emissiveIntensity = 1.6; } }
     const t = TRIM[s.trimFinish] ?? TRIM.black;
     set('trim', s.trimFinish === 'body' ? s.paint.color : t[0], t[1], t[2], { clearcoat: 0.6 });
     set('black', '#131416', 0.1, 0.5); set('under', '#0b0b0c', 0, 0.95); set('interior', '#1d1e21', 0, 0.85); set('seat', '#2a2b2f', 0, 0.75);
@@ -137,7 +160,7 @@ export class Viewer {
     this.glow();
     const hsl = { h: 0, s: 0, l: 0 }; new THREE.Color(s.paint.color).getHSL(hsl);
     const grey = hsl.s < 0.12; // the studio takes the opposite hue, so any paint stands out
-    this.bgGoal.setHSL(grey ? 0.1 : (hsl.h + 0.47) % 1, grey ? 0.3 : 0.24, hsl.l > 0.8 ? 0.5 : 0.64);
+    this.bgGoal.setHSL(grey ? 0.1 : (hsl.h + 0.47) % 1, crazy.on ? 0.55 : grey ? 0.3 : 0.24, hsl.l > 0.8 ? 0.5 : 0.64);
     if (this.calm) this.bg.copy(this.bgGoal);
   }
 
@@ -179,7 +202,7 @@ export class Viewer {
       if (Math.abs(dt) < 0.002 && c.distanceTo(this.goal.pos) < 0.02) this.goal = null;
       this.dirty = true;
     }
-    if (this.bump > 0) { this.bump = Math.max(0, this.bump - 0.06); const q = Math.sin(this.bump * Math.PI * 2) * this.bump * 0.012; this.car.position.y = Math.max(-0.008, q); this.dirty = true; }
+    if (this.bump > 0) { this.bump = Math.max(0, this.bump - (this.boing ? 0.03 : 0.06)); const q = Math.sin(this.bump * Math.PI * (this.boing ? 6 : 2)) * this.bump; this.car.position.y = this.boing ? 0 : Math.max(-0.008, q * 0.012); this.car.scale.set(1 - q * (this.boing ? 0.05 : 0), 1, 1 + q * (this.boing ? 0.1 : 0)); this.dirty = true; }
     if (Math.abs(this.bg.r - this.bgGoal.r) + Math.abs(this.bg.g - this.bgGoal.g) + Math.abs(this.bg.b - this.bgGoal.b) > 0.004) { this.bg.lerp(this.bgGoal, 0.08); this.dirty = true; }
     if (this.ctl.update()) this.dirty = true;
     if (!this.dirty) return;

@@ -25,6 +25,17 @@ export function chips(label: string, list: Option[], value: string, set: (id: st
   for (const o of list) { const b = radio(el('button', { textContent: o.name }), o.id === value); b.onclick = () => { select(box, b); set(o.id); }; box.append(b); }
   return box;
 }
+/** Chips where any number can be on at once. */
+export function picks(label: string, list: Option[], value: string[], set: (ids: string[]) => void): HTMLElement {
+  const box = el('div', { cls: 'chips' }), on = new Set(value);
+  box.setAttribute('role', 'group'); box.setAttribute('aria-label', label);
+  for (const o of list) {
+    const b = el('button', { type: 'button', textContent: o.name }); b.setAttribute('aria-pressed', String(on.has(o.id)));
+    b.onclick = () => { if (!on.delete(o.id)) on.add(o.id); b.setAttribute('aria-pressed', String(on.has(o.id))); set(list.map((x) => x.id).filter((id) => on.has(id))); };
+    box.append(b);
+  }
+  return box;
+}
 export function options(label: string, list: (Option & { value?: string })[], value: string, set: (id: string) => void): HTMLElement {
   const box = radios(el('div', { cls: 'list' }), label);
   for (const o of list) { const b = radio(el('button', {}, el('b', { textContent: o.name }), el('em', { textContent: o.value ?? '' }), el('span', { textContent: o.note ?? '' })), o.id === value); b.onclick = () => { select(box, b); set(o.id); }; box.append(b); }

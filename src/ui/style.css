@@ -25,7 +25,7 @@ header>*{pointer-events:auto}
 #specs dd{margin:0;font-size:clamp(24px,2.7vw,40px);line-height:1;font-weight:750;font-stretch:118%;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 #specs small{font-size:.5em;font-weight:600;letter-spacing:0;margin-left:3px}
 
-#tabs{grid-area:tabs;display:grid;grid-template-columns:repeat(6,1fr);border-bottom:1px solid var(--line);padding:8px 8px 0}
+#tabs{grid-area:tabs;display:grid;grid-template-columns:repeat(7,1fr);border-bottom:1px solid var(--line);padding:8px 8px 0}
 #tabs button{display:grid;justify-items:center;gap:3px;padding:8px 0 10px;font-size:13px;font-weight:600;color:var(--soft);border-bottom:3px solid transparent;margin-bottom:-1px}
 #tabs svg{width:26px;height:26px}
 #tabs button:hover{color:var(--ink)}#tabs [aria-selected=true]{color:var(--ink);border-color:var(--ink)}
@@ -42,7 +42,7 @@ header>*{pointer-events:auto}
 
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips button{min-height:44px;padding:0 15px;border-radius:10px;background:var(--fill);font-size:15px;font-weight:550}
-.chips button:not([aria-checked=true]):hover{background:#e6e8ea}.chips [aria-checked=true]{background:var(--ink);color:#fff}
+.chips button:not([aria-checked=true],[aria-pressed=true]):hover{background:#e6e8ea}.chips [aria-checked=true],.chips [aria-pressed=true]{background:var(--ink);color:#fff}
 .list{display:grid;gap:4px}
 .list button{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 12px;text-align:left;padding:10px 14px;border-radius:10px;background:var(--fill);min-height:52px}
 .list button:hover{background:#e6e8ea}.list b{font-weight:650;font-size:15px}.list span{font-size:13px;color:var(--soft)}
@@ -109,3 +109,7 @@ details{margin-top:18px}summary{cursor:pointer;font-size:14px;color:var(--soft);
 .chips.small{gap:5px}.chips.small button{padding:0 12px;font-size:14px}
 @media(max-width:820px){.group{min-width:0}.chips.small{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}.chips.small button{flex:none}}
 @media(max-width:400px){#go{gap:6px;padding-inline:12px}#go .btn{padding:0 10px;gap:7px;font-size:15px}}
+.crazy-on{background:#ec3a8b;color:#fff;border-radius:14px;padding:6px 16px;min-height:60px;font-size:18px;font-weight:800;font-stretch:115%}
+.crazy-on[aria-checked=true] i{background:#15171a}.crazy-on i{background:#ffffff80}
+#tabs button:last-child{color:#c01f68}#tabs button:last-child[aria-selected=true]{border-color:#ec3a8b}
+@media(max-width:820px){#tabs button{font-size:12px}}

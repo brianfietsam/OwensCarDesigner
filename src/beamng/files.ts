@@ -1,14 +1,17 @@
 import { zlibSync } from 'fflate';
 import type { Mesh } from '../geometry/mesh';
+import { crazyOf, FUN, SKIN_SIZE, skinPixels } from '../model/crazy';
 import { byId, FINISHES } from '../model/options';
 import type { CarSpec, Paint } from '../model/spec';
 
 /* ---------- textures ---------- */
 const CRC = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 const crc = (b: Uint8Array) => { let c = 0xffffffff; for (const x of b) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
-export function solidPng(r: number, g: number, b: number, a = 255, size = 16): Uint8Array {
+export const solidPng = (r: number, g: number, b: number, a = 255, size = 16): Uint8Array => png(size, Uint8Array.from({ length: size * size * 4 }, (_, i) => [r, g, b, a][i % 4]));
+export const skinPng = (id: string): Uint8Array => png(SKIN_SIZE, skinPixels(id));
+function png(size: number, rgba: Uint8Array): Uint8Array {
   const raw = new Uint8Array(size * (size * 4 + 1));
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) raw.set([r, g, b, a], y * (size * 4 + 1) + 1 + x * 4);
+  for (let y = 0; y < size; y++) raw.set(rgba.subarray(y * size * 4, (y + 1) * size * 4), y * (size * 4 + 1) + 1);
   const chunk = (type: string, data: Uint8Array) => {
     const o = new Uint8Array(12 + data.length), v = new DataView(o.buffer);
     v.setUint32(0, data.length); o.set([...type].map((c) => c.charCodeAt(0)), 4); o.set(data, 8); v.setUint32(8 + data.length, crc(o.subarray(4, 8 + data.length)));
@@ -62,6 +65,11 @@ export function buildMaterials(s: CarSpec, slug: string): Record<string, unknown
   (['paint', 'roof', 'accent'] as const).forEach((n, i) => mat(n, {
     baseColorFactor: [1, 1, 1, 1], metallicFactor: 1, roughnessFactor: 1, clearCoatFactor: 1, clearCoatRoughnessFactor: 1, instanceDiffuse: true, colorPaletteMap: `${dir}_palette${i + 1}.color.png`, colorPaletteMapUseUV: 0,
   }));
+  const crazy = crazyOf(s);
+  if (crazy.skin !== 'none') { // a printed pattern replaces the resprayable paint on the body
+    const f = byId(FINISHES, s.paint.finish);
+    mat('paint', { baseColorFactor: [1, 1, 1, 1], baseColorMap: `${dir}_skin.color.png`, metallicFactor: f.metallic * 0.5, roughnessFactor: f.roughness, clearCoatFactor: f.clearcoat, clearCoatRoughnessFactor: f.ccRough });
+  }
   const flat = (name: string, hex: string, metallicFactor: number, roughnessFactor: number, extra: Record<string, unknown> = {}) => mat(name, { baseColorFactor: [...linear(hex), 1], metallicFactor, roughnessFactor, ...extra });
   const T: Record<string, [string, number, number]> = { chrome: ['#e8eaec', 1, 0.08], black: ['#101113', 0.3, 0.35], body: [s.paint.color, 0.3, 0.3], gold: ['#d6a23c', 1, 0.2], carbon: ['#1b1d20', 0.5, 0.28] };
   flat('trim', ...(T[s.trimFinish] ?? T.black));
@@ -71,6 +79,7 @@ export function buildMaterials(s: CarSpec, slug: string): Record<string, unknown
   flat('headlight', '#e9eef2', 0.5, 0.12); flat('taillight', '#b00d14', 0, 0.16);
   flat('headlight_on', '#ffffff', 0, 0.2, { emissiveFactor: [1, 0.98, 0.94], emissiveIntensityNits: 15000 });
   flat('taillight_on', '#ff1420', 0, 0.2, { emissiveFactor: [1, 0.02, 0.03], emissiveIntensityNits: 4000 });
+  if (crazy.on) for (const [n, [hex, metal, rough, glowing]] of Object.entries(FUN) as [string, readonly [string, number, number, number?]][]) flat(n, hex, metal, rough, glowing ? { emissiveFactor: linear(hex), emissiveIntensityNits: glowing } : {});
   mat('glass', { baseColorFactor: [0.01, 0.015, 0.017, 1], metallicFactor: 0.1, roughnessFactor: 0, opacityMap: `${dir}_glass_o.data.png` }, { translucent: true, translucentBlendOp: 'PreMulAlpha', translucentRecvShadows: true, castShadows: false, doubleSided: true });
   return out;
 }
