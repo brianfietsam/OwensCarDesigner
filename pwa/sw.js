@@ -2,7 +2,7 @@
 const FILES = self.__FILES__;
 const VERSION = self.__ID__;
 const scope = new URL(self.registration.scope);
-// Dev and Production share one origin and one cache store, so each only touches names that start with its own address.
+// Every site of this account shares one cache store, so only touch names that start with this address.
 const mine = `car-designer|${scope.href}|`;
 const cacheName = mine + VERSION;
 const known = new Set(FILES.map(([path]) => new URL(path, scope).pathname));
@@ -32,7 +32,7 @@ self.addEventListener('fetch', (event) => {
   const { request } = event, url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== scope.origin) return;
   const path = url.pathname === scope.pathname ? `${scope.pathname}index.html` : url.pathname;
-  if (!known.has(path)) return; // includes /dev/ when this is the Production worker
+  if (!known.has(path)) return; // includes the old /dev/ address, which has its own worker
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);
     return (await cache.match(url.origin + path, { ignoreVary: true })) ?? fetch(request);

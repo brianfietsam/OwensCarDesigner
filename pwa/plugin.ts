@@ -23,7 +23,7 @@ export function pwa(): Plugin {
       { tag: 'link', attrs: { rel: 'apple-touch-icon', href: './icon-180.png' }, injectTo: 'head' },
     ],
     writeBundle() {
-      const names = readdirSync(out, { recursive: true, encoding: 'utf8' }).map((f) => f.replaceAll('\\', '/')).filter((f) => OFFLINE.test(f) && f !== 'sw.js').sort();
+      const names = readdirSync(out, { recursive: true, encoding: 'utf8' }).map((f) => f.replaceAll('\\', '/')).filter((f) => OFFLINE.test(f) && f !== 'sw.js' && !f.startsWith('dev/')).sort();
       writeFileSync(join(out, 'sw.js'), workerSource(names.map((f) => [f, `sha256-${createHash('sha256').update(readFileSync(join(out, f))).digest('base64')}`])));
     },
   };
