@@ -2,12 +2,14 @@ import '@fontsource-variable/archivo/wdth.css';
 import './ui/style.css';
 import { exportZip } from './beamng/export';
 import { shapeOf } from './geometry/shape';
+import { BOOST_KEY, JUMP_KEY } from './beamng/export';
+import { BENDS, calm, CRAZY_LIMITS, GRIPS, HEFTS, MADE, SKINS, STEERS, STUFF, WHEELS, type Crazy } from './model/crazy';
 import * as O from './model/options';
 import { axleRatio, performance as perf, tireRadius } from './model/perf';
 import { GROUPS, PRESETS, presetById, type Group } from './model/presets';
-import { decode, encode, fromPreset, LIMITS, reconcile, sanitize, type CarSpec } from './model/spec';
+import { decode, encode, fromPreset, goCrazy, LIMITS, reconcile, sanitize, type CarSpec } from './model/spec';
 import { changeBody, changeVariant, surprise, variantsOf } from './model/variants';
-import { chips, el, group, options, slider, swatches, toggle } from './ui/controls';
+import { chips, el, group, options, picks, slider, swatches, toggle } from './ui/controls';
 import { ICON } from './ui/icons';
 import { checkForUpdate, install, installWay, restart, startPwa, updatable } from './ui/pwa';
 import { silhouette } from './ui/silhouette';
@@ -91,11 +93,19 @@ function drawSpecs(): void {
 }
 
 /* ---------- panel ---------- */
-type Tab = 'body' | 'paint' | 'trim' | 'wheels' | 'engine' | 'handling';
-const TABS: [Tab, string, View][] = [['body', 'Body', 'hero'], ['paint', 'Paint', 'hero'], ['trim', 'Trim', 'front'], ['wheels', 'Wheels', 'wheel'], ['engine', 'Engine', 'rear'], ['handling', 'Handling', 'side']];
+type Tab = 'body' | 'paint' | 'trim' | 'wheels' | 'engine' | 'handling' | 'crazy';
+const TABS: [Tab, string, View][] = [['body', 'Body', 'hero'], ['paint', 'Paint', 'hero'], ['trim', 'Trim', 'front'], ['wheels', 'Wheels', 'wheel'], ['engine', 'Engine', 'rear'], ['handling', 'Handling', 'side'], ['crazy', 'Crazy', 'hero']];
 let tab: Tab = 'body';
 const pct = (v: number) => `${Math.round(v * 100)}%`, cm = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(Math.round(v * 100))} cm`;
 let shelf: Group | null = null; // which shelf of bodies is open; follows the car until someone picks another
+// Of the crazy settings, only these leave the metal where it is.
+const CRAZY_LOOKS = new Set<keyof Crazy>(['skin', 'made', 'grip', 'steer', 'heft', 'bouncy', 'boost', 'power']);
+function crazy(patch: Partial<Crazy>, redraw = false): void {
+  const still = Object.keys(patch).every((k) => CRAZY_LOOKS.has(k as keyof Crazy));
+  spec = { ...spec, crazy: { ...spec.crazy, ...patch } };
+  apply(!still);
+  if (redraw) drawPanel();
+}
 const PANELS: Record<Tab, () => Node[]> = {
   body() {
     const now = presetById(spec.body), open = shelf ?? now.group, grid = el('div', { cls: 'bodies' });
@@ -151,6 +161,27 @@ const PANELS: Record<Tab, () => Node[]> = {
       group('Tuning', slider('Power', LIMITS.tune, spec.tune, pct, (tune) => change({ tune })), slider('Gearing', LIMITS.finalDrive, spec.finalDrive, (v) => `${axleRatio({ ...spec, finalDrive: v }).toFixed(2)}, ${v < 3.3 ? 'top speed' : v > 4.1 ? 'acceleration' : 'balanced'}`, (finalDrive) => change({ finalDrive }))),
       group('Driven wheels', chips('Driven wheels', O.DRIVES, spec.drive, (v) => change({ drive: v as CarSpec['drive'] }))),
       ev ? group('Gearbox', el('p', { cls: 'note', textContent: 'Electric cars run one gear, so there is nothing to shift.' })) : group('Gearbox', chips('Gearbox', O.GEARBOXES.filter((g) => g.id !== 'ev'), spec.gearbox, (gearbox) => change({ gearbox }))),
+    ];
+  },
+  crazy() {
+    const c = spec.crazy, L = CRAZY_LIMITS, times = (v: number) => `${v.toFixed(1)}×`;
+    const main = toggle('Crazy mode', c.on, (on) => { if (on && JSON.stringify({ ...c, on: false }) === JSON.stringify(calm())) replace({ ...goCrazy(spec), name: spec.name }); else crazy({ on }, true); viewer?.look('hero'); });
+    main.classList.add('crazy-on');
+    if (!c.on) return [main, el('p', { cls: 'note', textContent: 'Bend it, put it on donuts, give it googly eyes and a rocket. It all goes to BeamNG with you, and your normal car is safe when you switch this off.' })];
+    const pick = (title: string, k: 'bend' | 'wheel' | 'skin' | 'made' | 'grip' | 'steer' | 'heft', list: O.Option[], redraw = false) => chips(title, list, c[k], (v) => crazy({ [k]: v }, redraw));
+    const size = (label: string, k: keyof typeof L) => slider(label, L[k], c[k], times, (v) => crazy({ [k]: Math.abs(v - 1) < 0.04 ? 1 : v }));
+    return [
+      el('div', { cls: 'group' }, main, el('div', { cls: 'row', style: 'margin:0' } as never,
+        el('button', { cls: 'btn', type: 'button', innerHTML: ICON.dice, onclick: () => { const y = $('panel').scrollTop; replace(goCrazy(spec)); $('panel').scrollTop = y; } }, 'Crazier!'),
+        el('button', { cls: 'btn', type: 'button', onclick: () => replace({ ...spec, crazy: { ...calm(), on: true } }) }, 'Start over'))),
+      group('Stick things on', picks('Stick things on', STUFF, c.stuff, (stuff) => crazy({ stuff })), slider('How big', L.stuffSize, c.stuffSize, times, (stuffSize) => crazy({ stuffSize }))),
+      group('Bend it', pick('Bend it', 'bend', BENDS, true), ...(c.bend === 'none' ? [] : [slider('How much', L.bendAmt, c.bendAmt, pct, (bendAmt) => crazy({ bendAmt }))])),
+      group('Stretch it', size('Long', 'long'), size('Wide', 'fat'), size('Tall', 'tall'), size('Big head', 'head')),
+      group('Silly wheels', pick('Silly wheels', 'wheel', WHEELS), size('Front wheels', 'front'), size('Back wheels', 'rear'), el('p', { cls: 'note', textContent: 'Square wheels look square but still roll round in BeamNG.' })),
+      group('Crazy paint', pick('Crazy paint', 'skin', SKINS)),
+      group('Made of', pick('Made of', 'made', MADE)), group('Steering', pick('Steering', 'steer', STEERS)), group('Tires like', pick('Tires like', 'grip', GRIPS)), group('Heavy as', pick('Heavy as', 'heft', HEFTS)),
+      group('Too much power', slider('Extra power', L.power, c.power, times, (power) => crazy({ power })), el('div', { cls: 'switches' }, toggle('Pogo suspension', c.bouncy, (bouncy) => crazy({ bouncy })), toggle('Rocket boost and jump', c.boost, (boost) => crazy({ boost }))),
+        el('p', { cls: 'note', textContent: `In BeamNG, press ${BOOST_KEY.toUpperCase()} to blast forward and ${JUMP_KEY.toUpperCase()} to jump.` })),
     ];
   },
   handling() {
@@ -222,6 +253,7 @@ function openExport(): void {
       li('Open the BeamNG launcher, choose ', b('Manage User Folder'), ', then ', b('Open in Explorer'), '.'),
       li('Put the zip in the ', b('mods'), ' folder there. Create the folder if it is missing.'),
       li('Start the game, pick any map, open ', b('Vehicles'), ' and search for ', b(spec.name), '.')),
+    ...(spec.crazy.on && spec.crazy.boost ? [el('p', {}, 'While driving, press ', b(BOOST_KEY.toUpperCase()), ' for rocket boost and ', b(JUMP_KEY.toUpperCase()), ' to jump.')] : []),
     el('p', { cls: 'note', textContent: 'Exporting again with the same name replaces the old version of this car.' }),
     el('div', { cls: 'row' }, get, el('button', { cls: 'btn', type: 'button', textContent: embedded ? 'Copy car code' : 'Copy link to this car', onclick: () => void copyCar() })),
   );
@@ -270,7 +302,7 @@ function openGarage(): void {
 }
 
 $('go').append(
-  el('button', { cls: 'btn', type: 'button', innerHTML: ICON.dice, onclick: () => { replace(surprise()); viewer?.look('hero'); } }, 'Surprise me'),
+  el('button', { cls: 'btn', type: 'button', innerHTML: ICON.dice, onclick: () => { const next = surprise(); replace(spec.crazy.on ? goCrazy(next) : next); viewer?.look('hero'); } }, 'Surprise me'),
   el('button', { cls: 'btn go', type: 'button', innerHTML: ICON.send, onclick: openExport }, 'Send to BeamNG'),
 );
 addEventListener('keydown', (e) => {

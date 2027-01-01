@@ -1,11 +1,15 @@
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { buildCar } from '../geometry/car';
+import { crazyOf } from '../model/crazy';
 import { byId, COLORS, ENGINES, GEARBOXES } from '../model/options';
 import { performance } from '../model/perf';
 import { presetById } from '../model/presets';
 import type { CarSpec } from '../model/spec';
-import { buildDae, buildMaterials, gamePaint, glassOpacity, solidPng } from './files';
+import { buildDae, buildMaterials, gamePaint, glassOpacity, skinPng, solidPng } from './files';
 import { buildJbeam } from './jbeam';
+
+/** Keys for the crazy-mode boosts. Players can change them in the game's own controls menu. */
+export const BOOST_KEY = 'y', JUMP_KEY = 'u';
 
 export const slugOf = (s: CarSpec): string => `cardesigner_${s.name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'car'}`;
 
@@ -33,6 +37,16 @@ export function buildMod(s: CarSpec, preview?: Uint8Array): { slug: string; file
       defaultPaintName1: 'Body', defaultPaintName2: 'Roof', defaultPaintName3: 'Accent',
     }),
   };
+  const crazy = crazyOf(s);
+  if (crazy.skin !== 'none') files[`${dir}/${slug}_skin.color.png`] = skinPng(crazy.skin);
+  if (crazy.boost) {
+    const push = (v: string, t: number) => `if thrusters and thrusters.applyAccel then thrusters.applyAccel(${v}, ${t}) end`;
+    files[`${dir}/input_actions_crazy.json`] = json({
+      crazyBoost: { order: 1, onDown: push('vec3(obj:getDirectionVector()) * 35', 0.5), title: 'Rocket boost', desc: 'Shoves the car forward' },
+      crazyJump: { order: 2, onDown: push('vec3(0, 0, 50)', 0.18), title: 'Jump', desc: 'Pops the car into the air' },
+    });
+    files[`${dir}/inputmaps/keyboard_crazy.json`] = json({ name: 'Keyboard', version: 1, devicetype: 'keyboard', vidpid: '6F1D2B61', guid: '{6F1D2B61-D5A0-11CF-BFC7-444553540000}', bindings: [{ control: BOOST_KEY, action: 'crazyBoost' }, { control: JUMP_KEY, action: 'crazyJump' }] });
+  }
   if (preview) { files[`${dir}/default.jpg`] = preview; files[`${dir}/base.jpg`] = preview; }
   return { slug, files };
 }

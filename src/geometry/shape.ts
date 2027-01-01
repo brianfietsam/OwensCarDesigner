@@ -1,6 +1,7 @@
 import { presetById, type BodyPreset, type Curve } from '../model/presets';
 import { tireRadius } from '../model/perf';
 import type { CarSpec } from '../model/spec';
+import { crazyPlace, type Axle } from './crazy';
 import { clamp, curve, lerp, smooth, type V3 } from './mesh';
 
 /** The analytic shape of a car: the preview mesh and the physics skeleton are both sampled from this. */
@@ -22,6 +23,9 @@ export interface Shape {
   warp: (v: V3) => V3;
   cab: { fb: number; ft: number; rt: number; rb: number; zF: number; zR: number };
   tub: { y0: number; y1: number; z: number; wall: number };
+  /** Drawing frame to BeamNG frame, including any crazy-mode bending. */
+  place: (v: V3) => V3;
+  axles: Record<'F' | 'R', Axle>;
 }
 
 export function shapeOf(s: CarSpec): Shape {
@@ -68,8 +72,9 @@ export function shapeOf(s: CarSpec): Shape {
   const c = p.cab;
   const cab = { fb: fy(c.fb), ft: fy(c.ft), rt: fy(c.rt), rb: fy(c.rb), zF: H, zR: sill + (H - sill) * (c.zR ?? 1) };
   const tub = { y0: cab.fb + 0.3, y1: Math.max(cab.rb - (c.open ? 0.02 : 0.24), cab.fb + 0.9), z: sill + 0.14, wall: 0.13 };
-  return {
+  const shape = {
     p, L, W, H, wb, yF, yR, y0: (yF + yR) / 2, lift: s.ride + (R - p.R), R, tw, track: W - tw - 0.05 + (s.flares ? 0.05 : 0) + (p.wide ?? 0), archR, archZ, sill,
     fy, hw, zs: zs0, zt: zt0, zb, topZ, sideX, warp, cab, tub,
   };
+  return { ...shape, ...crazyPlace(s, shape) };
 }

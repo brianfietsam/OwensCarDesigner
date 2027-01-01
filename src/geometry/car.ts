@@ -1,6 +1,8 @@
+import { crazyOf } from '../model/crazy';
 import type { CarSpec } from '../model/spec';
 import { clamp, cross, dot, lerp, Projector, smooth, Soup, sub, type Dir, type Hit, type Mat, type Mesh, type V3 } from './mesh';
 import { shapeOf, type Shape } from './shape';
+import { toys, toyWheel } from './toys';
 import { buildWheel } from './wheel';
 
 export type PartId = 'body' | 'tire_FL' | 'tire_FR' | 'tire_RL' | 'tire_RR' | 'rim_FL' | 'rim_FR' | 'rim_RL' | 'rim_RR' | 'brake_FL' | 'brake_FR' | 'brake_RL' | 'brake_RR';
@@ -537,15 +539,15 @@ function cockpit(sh: Shape, g: Soup): void {
 /** Wheels only change with a few settings, so dragging a body slider can reuse the last pair. */
 const wheelCache = new Map<1 | -1, { key: string; w: Record<'tire' | 'rim' | 'brake', Mesh[]> }>();
 function wheelMeshes(s: CarSpec, R: number, tw: number, side: 1 | -1, detail: number): Record<'tire' | 'rim' | 'brake', Mesh[]> {
-  const key = [s.rim, s.rimSize, s.tire, R, tw, detail].join(), hit = wheelCache.get(side);
+  const kind = crazyOf(s).wheel, key = [kind, s.rim, s.rimSize, s.tire, R, tw, detail].join(), hit = wheelCache.get(side);
   if (hit?.key === key) return hit.w;
-  const b = buildWheel(s, [0, 0, 0], R, tw, side, detail), w = { tire: b.tire.build(50), rim: b.rim.build(32), brake: b.brake.build(40) };
+  const n = buildWheel(s, [0, 0, 0], R, tw, side, detail), b = kind === 'normal' ? n : { ...n, ...toyWheel(kind, R, tw, side, (s.rimSize * 0.0254) / 2, n) }, w = { tire: b.tire.build(50), rim: b.rim.build(32), brake: b.brake.build(40) };
   wheelCache.set(side, { key, w });
   return w;
 }
-function moved(m: Mesh, c: V3): Mesh {
+function moved(m: Mesh, c: V3, a: { k: number; kw: number }): Mesh {
   const position = new Float32Array(m.position.length);
-  for (let i = 0; i < position.length; i++) position[i] = m.position[i] + c[i % 3];
+  for (let i = 0; i < position.length; i++) position[i] = m.position[i] * (i % 3 ? a.k : a.kw) + c[i % 3];
   return { ...m, position };
 }
 
@@ -556,15 +558,24 @@ export function buildCar(s: CarSpec, detail = 1): CarModel {
   loadBox(s, sh, body);
   const d = new Detailer(body, new Projector(body), sh);
   front(s, d); rear(s, d); flanks(s, d, body); deck(s, d, body); extras(s, d, body); boxDetails(s, d); topper(s, sh, body); cockpit(sh, body);
-  for (const t of body.tris.values()) for (let i = 0; i < t.length; i += 3) { t[i + 1] -= sh.y0; t[i + 2] += sh.lift; }
-  const x = sh.track / 2;
+  for (const t of body.tris.values()) for (let i = 0; i < t.length; i += 3) { const p = sh.place([t[i], t[i + 1], t[i + 2]]); t[i] = p[0]; t[i + 1] = p[1]; t[i + 2] = p[2]; }
+  toys(s, sh, body);
+  const at = (e: 'F' | 'R', q: 1 | -1): V3 => { const a = sh.axles[e]; return [a.x + (q * a.track) / 2, a.y, a.R]; };
   const wheels = {
-    FL: [x, sh.yF - sh.y0, sh.R] as V3, FR: [-x, sh.yF - sh.y0, sh.R] as V3, RL: [x, sh.yR - sh.y0, sh.R] as V3, RR: [-x, sh.yR - sh.y0, sh.R] as V3,
+    FL: at('F', 1), FR: at('F', -1), RL: at('R', 1), RR: at('R', -1),
   };
   const parts: CarModel['parts'] = [{ id: 'body', meshes: body.build() }];
   for (const k of ['FL', 'FR', 'RL', 'RR'] as const) {
     const w = wheelMeshes(s, sh.R, sh.tw, k[1] === 'L' ? 1 : -1, detail);
-    for (const q of ['tire', 'rim', 'brake'] as const) parts.push({ id: `${q}_${k}`, meshes: w[q].map((m) => moved(m, wheels[k])) });
+    for (const q of ['tire', 'rim', 'brake'] as const) parts.push({ id: `${q}_${k}`, meshes: w[q].map((m) => moved(m, wheels[k], sh.axles[k[0] as 'F' | 'R'])) });
   }
   return { shape: sh, parts, wheels };
 }
+
+/** Longest side of the finished body, for framing it. */
+export function bounds(car: CarModel): { lo: V3; hi: V3 } {
+  const lo: V3 = [9, 9, 9], hi: V3 = [-9, -9, -9];
+  for (const part of car.parts) for (const m of part.meshes) for (let i = 0; i < m.position.length; i++) { const k = i % 3, v = m.position[i]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
+  return { lo, hi };
+}
+export const extent = (car: CarModel): number => { const { lo, hi } = bounds(car); return Math.max(hi[0] - lo[0], hi[1] - lo[1], (hi[2] - lo[2]) * 1.5); };

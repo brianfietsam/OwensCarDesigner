@@ -4,6 +4,8 @@ Design a car in 3D, then drive it in BeamNG.drive.
 
 Pick one of 54 body styles and over 600 ready-made versions, change its size, paint, trim, wheels, engine and suspension, and press **Send to BeamNG**. You get a zip that BeamNG.drive loads as a new vehicle.
 
+The **Crazy** tab switches on crazy mode: bend or stretch the body, drive on donuts, paint it like a cow, stick on googly eyes, make it out of jelly, steer backwards. All of it is exported too. Crazy cars with the boost switched on also get two keys in the game, Y for rocket boost and U for jump.
+
 ## Install an exported car
 
 1. Open the BeamNG launcher, choose **Manage User Folder**, then **Open in Explorer**.
