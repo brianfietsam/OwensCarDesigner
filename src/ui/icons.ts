@@ -13,5 +13,6 @@ export const ICON = {
   garage: i('<path d="M3 20V9l9-5 9 5v11"/><path d="M7 20v-8h10v8M7 15h10"/>'),
   dice: i('<rect x="4" y="4" width="16" height="16" rx="3.500"/><path d="M8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01" stroke-width="2.600"/>'),
   send: i('<path d="M12 3v12M7.500 10.500L12 15l4.500-4.500M4 20h16"/>'),
+  install: i('<rect x="6" y="2.500" width="12" height="19" rx="2.500"/><path d="M12 7v7M9 11.500l3 3 3-3M10.500 18.200h3"/>'),
   x: i('<path d="M6 6l12 12M18 6L6 18"/>'),
 };

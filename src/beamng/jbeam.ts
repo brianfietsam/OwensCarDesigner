@@ -137,7 +137,7 @@ export function buildJbeam(s: CarSpec, car: CarModel, slug: string, meshes: { na
   const cam = st.cameraNodes, size = Math.max(4.2, sh.L);
   return {
     [slug]: {
-      information: { authors: 'Car Designer', name: s.name },
+      information: { authors: "Owen's Car Designer", name: s.name },
       slotType: 'main',
       refNodes: [['ref:', 'back:', 'left:', 'up:'], st.ref],
       cameraExternal: { distance: +(size * 1.15).toFixed(2), distanceMin: +(size * 0.6).toFixed(2), offset: { x: 0, y: 0, z: 0.4 }, fov: 65 },

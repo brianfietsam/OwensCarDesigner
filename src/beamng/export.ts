@@ -26,7 +26,7 @@ export function buildMod(s: CarSpec, preview?: Uint8Array): { slug: string; file
     [`${dir}/${slug}_palette3.color.png`]: solidPng(0, 0, 255),
     [`${dir}/${slug}_glass_o.data.png`]: solidPng(glassOpacity(s), glassOpacity(s), glassOpacity(s)),
     [`${dir}/base.pc`]: json({ format: 2, model: slug, mainPartName: slug, parts: {}, vars: {}, paints }),
-    [`${dir}/info.json`]: json({ Name: s.name, Brand: 'Car Designer', Author: 'Car Designer', Type: 'Car', 'Body Style': p.name, Description: `${p.name} built in Car Designer`, default_pc: 'base', defaultPaintName1: 'Body', defaultPaintName2: 'Roof', defaultPaintName3: 'Accent', paints: named }),
+    [`${dir}/info.json`]: json({ Name: s.name, Brand: "Owen's Car Designer", Author: "Owen's Car Designer", Type: 'Car', 'Body Style': p.name, Description: `${p.name} built in Owen's Car Designer`, default_pc: 'base', defaultPaintName1: 'Body', defaultPaintName2: 'Roof', defaultPaintName3: 'Accent', paints: named }),
     [`${dir}/info_base.json`]: json({
       Configuration: byId(ENGINES, s.engine).name, 'Config Type': 'Factory', Drivetrain: drive, Transmission: box.type === 'auto' || box.type === 'ev' ? 'Automatic' : box.type === 'seq' ? 'Sequential' : 'Manual',
       Power: perf.hp, Torque: perf.nm, Weight: perf.mass, 'Top Speed': +(perf.top * 0.44704).toFixed(1), ...(Number.isFinite(perf.zero60) ? { '0-60 mph': +perf.zero60.toFixed(1) } : {}), Value: 15000 + perf.hp * 90,

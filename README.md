@@ -1,4 +1,4 @@
-# Car Designer
+# Owen's Car Designer
 
 Design a car in 3D, then drive it in BeamNG.drive.
 
@@ -11,6 +11,12 @@ Pick one of 54 body styles and over 600 ready-made versions, change its size, pa
 3. Start the game and search for the car's name under **Vehicles**.
 
 If a car misbehaves, press `~` in the game and look for red lines that mention `cardesigner_`.
+
+## Install the app
+
+Open the site and press the install button at the top (Chrome or Edge, on Android or a PC). On an iPhone or iPad, use Share, then Add to Home Screen. The app then works without internet.
+
+It updates itself: it looks for a new version when it starts, when you return to it and once an hour. A new version is used from the next start, or right away if you press **Restart**. **Garage, About** shows the version and has a **Check for updates** button.
 
 ## Develop
 
@@ -28,10 +34,11 @@ npm run build:single # one self-contained HTML file in dist-single/
 | `src/geometry` | Builds the 3D car from a spec |
 | `src/beamng` | Writes the mod: soft-body structure, powertrain, mesh, materials, zip |
 | `src/ui` | 3D showroom and controls |
+| `pwa` | Offline copy and updates: the service worker and the build step that lists its files |
 | `test/softbody.ts` | Small physics simulator that loads the exported file and checks the car stands, steers and survives a drop |
 
 Exported cars are self-contained and use none of BeamNG's own parts except its engine sounds. The simulator is a stand-in, not the game: handling still needs a check in BeamNG.drive itself.
 
 ## Releases
 
-Merging to `main` publishes to `/dev/` on GitHub Pages. Production changes only when someone runs **Promote Car Designer > Prod** and names the version they checked. The version, commit and environment are shown in the app under Garage, About.
+Merging to `main` publishes to `/dev/` on GitHub Pages. Production changes only when someone runs **Promote Owen's Car Designer > Prod** and names the version they checked. The version, commit and environment are shown in the app under Garage, About.

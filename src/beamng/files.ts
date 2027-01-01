@@ -34,7 +34,7 @@ export function buildDae(slug: string, meshes: { name: string; mesh: Mesh }[]): 
   }).join('\n');
   return `<?xml version="1.0" encoding="utf-8"?>
 <COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
-<asset><contributor><authoring_tool>Car Designer</authoring_tool></contributor><created>2027-01-01T00:00:00</created><modified>2027-01-01T00:00:00</modified><unit name="meter" meter="1"/><up_axis>Z_UP</up_axis></asset>
+<asset><contributor><authoring_tool>Owen's Car Designer</authoring_tool></contributor><created>2027-01-01T00:00:00</created><modified>2027-01-01T00:00:00</modified><unit name="meter" meter="1"/><up_axis>Z_UP</up_axis></asset>
 <library_effects>${mats.map((m) => `<effect id="${m}-effect"><profile_COMMON><technique sid="common"><lambert><diffuse><color sid="diffuse">0.8 0.8 0.8 1</color></diffuse></lambert></technique></profile_COMMON></effect>`).join('')}</library_effects>
 <library_materials>${mats.map((m) => `<material id="${m}-material" name="${m}"><instance_effect url="#${m}-effect"/></material>`).join('')}</library_materials>
 <library_geometries>
