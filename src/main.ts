@@ -1,0 +1,256 @@
+import '@fontsource-variable/archivo/wdth.css';
+import './ui/style.css';
+import { exportZip } from './beamng/export';
+import { shapeOf } from './geometry/shape';
+import * as O from './model/options';
+import { axleRatio, performance as perf, tireRadius } from './model/perf';
+import { PRESETS } from './model/presets';
+import { changeBody, decode, encode, fromPreset, LIMITS, randomSpec, reconcile, sanitize, type CarSpec } from './model/spec';
+import { chips, el, group, options, slider, swatches, toggle } from './ui/controls';
+import { ICON } from './ui/icons';
+import { silhouette } from './ui/silhouette';
+import { rev } from './ui/sound';
+import { Viewer, type View } from './ui/viewer';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const store = {
+  get<T>(k: string, d: T): T { try { return (JSON.parse(localStorage.getItem(k) ?? 'null') as T) ?? d; } catch { return d; } },
+  set(k: string, v: unknown): boolean { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
+};
+const embedded = !!window.claude;
+
+/* ---------- state ---------- */
+const shared = location.hash.startsWith('#car=') ? decode(location.hash.slice(5)) : null;
+let spec: CarSpec = shared ?? sanitize(store.get<unknown>('car', fromPreset(PRESETS[0])));
+if (shared) history.replaceState(null, '', location.pathname + location.search);
+let past: CarSpec[] = [], future: CarSpec[] = [], settled = spec, timer = 0, queued = false, rebuild = false;
+
+let viewer: Viewer | null = null;
+try { viewer = new Viewer($('view')); } catch (e) {
+  console.error('3D view unavailable', e);
+  $('view').append(el('p', { cls: 'note', textContent: 'This browser cannot show 3D graphics. You can still design and export your car.', style: 'padding:110px 24px' } as never));
+}
+
+// Paint changes only restyle materials; everything else may move metal.
+const LOOKS = new Set<keyof CarSpec>(['paint', 'roof', 'accent', 'tint', 'rimColor', 'caliper', 'name', 'engine', 'tune', 'drive', 'gearbox', 'finalDrive', 'stiffness', 'brakes', 'abs', 'weight']);
+function change(patch: Partial<CarSpec>, redraw = false): void {
+  const wasEv = spec.engine.startsWith('ev');
+  const geo = Object.keys(patch).some((k) => !LOOKS.has(k as keyof CarSpec));
+  spec = reconcile({ ...spec, ...patch });
+  apply(geo || wasEv !== spec.engine.startsWith('ev'));
+  if (redraw) drawPanel();
+}
+function apply(geo: boolean): void {
+  rebuild ||= geo;
+  if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; viewer?.update(spec, rebuild); rebuild = false; }); }
+  drawSpecs();
+  clearTimeout(timer);
+  timer = window.setTimeout(settle, 350);
+}
+/** One undo step per pause, not one per slider tick. */
+function settle(): void {
+  clearTimeout(timer);
+  if (JSON.stringify(settled) === JSON.stringify(spec)) return;
+  past = [...past.slice(-60), settled]; future = []; settled = spec;
+  store.set('car', spec); drawTools();
+}
+function replace(next: CarSpec): void { settle(); spec = next; apply(true); settle(); drawAll(); }
+function step(back: boolean): void {
+  settle();
+  const from = back ? past : future, to = back ? future : past, next = from.pop();
+  if (!next) return;
+  to.push(spec); spec = settled = next; store.set('car', spec); rebuild = true; viewer?.update(spec, true); rebuild = false; drawAll();
+}
+
+/* ---------- chrome ---------- */
+const nameBox = $<HTMLInputElement>('name');
+nameBox.oninput = () => change({ name: nameBox.value.slice(0, 32) });
+nameBox.onchange = () => { if (!nameBox.value.trim()) change({ name: 'My car' }); drawAll(); };
+nameBox.onkeydown = (e) => { if (e.key === 'Enter') nameBox.blur(); };
+
+function drawTools(): void {
+  const b = (icon: keyof typeof ICON, label: string, fn: () => void, o: { off?: boolean; on?: boolean } = {}) => {
+    const x = el('button', { cls: 'icon', type: 'button', title: label, ariaLabel: label, innerHTML: ICON[icon], onclick: fn, disabled: !!o.off });
+    if (o.on !== undefined) x.setAttribute('aria-pressed', String(o.on));
+    return x;
+  };
+  $('tools').replaceChildren(
+    b('undo', 'Undo', () => step(true), { off: !past.length }), b('redo', 'Redo', () => step(false), { off: !future.length }),
+    b('light', 'Headlights', () => { viewer?.setLights(!viewer.lightsOn); drawTools(); }, { on: !!viewer?.lightsOn }),
+    b('sound', 'Rev the engine', () => { try { rev(O.byId(O.ENGINES, spec.engine)); } catch { toast('Sound is not available here'); } }),
+    b('garage', 'Garage', openGarage),
+  );
+}
+function drawSpecs(): void {
+  const p = perf(spec), f = (label: string, v: string, unit: string) => el('div', {}, el('dt', { textContent: label }), el('dd', {}, v, el('small', { textContent: unit })));
+  $('specs').replaceChildren(f('Power', String(p.hp), 'hp'), f('0 to 60', Number.isFinite(p.zero60) ? p.zero60.toFixed(1) : '–', 's'), f('Top speed', String(Math.round(p.top)), 'mph'), f('Weight', p.mass.toLocaleString('en-US'), 'kg'));
+}
+
+/* ---------- panel ---------- */
+type Tab = 'body' | 'paint' | 'trim' | 'wheels' | 'engine' | 'handling';
+const TABS: [Tab, string, View][] = [['body', 'Body', 'hero'], ['paint', 'Paint', 'hero'], ['trim', 'Trim', 'front'], ['wheels', 'Wheels', 'wheel'], ['engine', 'Engine', 'rear'], ['handling', 'Handling', 'side']];
+let tab: Tab = 'body';
+const pct = (v: number) => `${Math.round(v * 100)}%`, cm = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(Math.round(v * 100))} cm`;
+const PANELS: Record<Tab, () => Node[]> = {
+  body() {
+    const grid = el('div', { cls: 'bodies' }); grid.setAttribute('role', 'radiogroup'); grid.setAttribute('aria-label', 'Body style');
+    for (const p of PRESETS) {
+      const b = el('button', { type: 'button', innerHTML: silhouette(p) }, el('b', { textContent: p.name }), el('span', { textContent: p.blurb }));
+      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(p.id === spec.body));
+      b.onclick = () => { spec = changeBody(spec, p.id); apply(true); settle(); const y = $('panel').scrollTop; drawAll(); $('panel').scrollTop = y; };
+      grid.append(b);
+    }
+    const sh = shapeOf(fromPreset(PRESETS.find((p) => p.id === spec.body)!)), m = (base: number) => (v: number) => `${(base * v).toFixed(2)} m`;
+    return [group('Body style', grid), group('Proportions',
+      slider('Length', LIMITS.length, spec.length, m(sh.L), (length) => change({ length })), slider('Width', LIMITS.width, spec.width, m(sh.W), (width) => change({ width })),
+      slider('Roof height', LIMITS.height, spec.height, (v) => `${(sh.sill + (sh.H - sh.sill) * v).toFixed(2)} m`, (height) => change({ height })), slider('Wheelbase', LIMITS.wheelbase, spec.wheelbase, pct, (wheelbase) => change({ wheelbase })))];
+  },
+  paint() {
+    const zone = (k: 'paint' | 'roof' | 'accent', label: string) => [swatches(label, spec[k].color, (color) => change({ [k]: { ...spec[k], color } })), chips(`${label} finish`, O.FINISHES, spec[k].finish, (finish) => change({ [k]: { ...spec[k], finish } }))];
+    return [
+      group('Body', ...zone('paint', 'Body color')),
+      group('Roof', toggle('Contrast roof', spec.twoTone, (twoTone) => change({ twoTone }, true)), ...(spec.twoTone ? zone('roof', 'Roof color') : [])),
+      group('Stripes', chips('Stripes', O.STRIPES, spec.stripes, (stripes) => change({ stripes }, true)), ...(spec.stripes !== 'none' ? zone('accent', 'Stripe color') : [])),
+      group('Glass', slider('Window tint', LIMITS.tint, spec.tint, pct, (tint) => change({ tint }))),
+    ];
+  },
+  trim() {
+    const pick = (title: string, k: keyof CarSpec, list: O.Option[]) => group(title, chips(title, list, String(spec[k]), (v) => change({ [k]: v })));
+    const tog = (label: string, k: keyof CarSpec) => toggle(label, !!spec[k], (v) => change({ [k]: v }));
+    return [
+      pick('Trim finish', 'trimFinish', O.TRIM_FINISHES), pick('Grille', 'grille', O.GRILLES), pick('Headlights', 'lights', O.LIGHTS), pick('Taillights', 'tail', O.TAILS),
+      pick('Spoiler', 'spoiler', O.SPOILERS), pick('Hood', 'hood', O.HOODS), ...(spec.engine.startsWith('ev') ? [] : [pick('Exhaust', 'exhaust', O.EXHAUSTS)]),
+      group('Add-ons', el('div', { cls: 'switches' }, tog('Side skirts', 'skirts'), tog('Fender flares', 'flares'), tog('Roof rack', 'rack'), tog('Bull bar', 'bullbar'), tog('Roof light bar', 'lightbar'), tog('Rear spare wheel', 'spare'))),
+    ];
+  },
+  wheels() {
+    return [
+      group('Wheel design', chips('Wheel design', O.RIMS, spec.rim, (rim) => change({ rim }))),
+      group('Wheel color', swatches('Wheel color', spec.rimColor, (rimColor) => change({ rimColor }))),
+      group('Tires', chips('Tires', O.TIRES, spec.tire, (tire) => change({ tire }))),
+      group('Size', slider('Wheel size', LIMITS.rimSize, spec.rimSize, (v) => `${Math.round(v)} in`, (v) => change({ rimSize: Math.round(v) })),
+        slider('Tire height', LIMITS.tireSize, spec.tireSize, (v) => `${Math.round((tireRadius({ ...spec, tireSize: v }) * 200) / 2.54)} in`, (tireSize) => change({ tireSize })), slider('Tire width', LIMITS.tireWidth, spec.tireWidth, (v) => `${Math.round((shapeOf({ ...spec, tireWidth: v }).tw * 1000) / 5) * 5} mm`, (tireWidth) => change({ tireWidth }))),
+      group('Brake calipers', swatches('Caliper color', spec.caliper, (caliper) => change({ caliper }))),
+    ];
+  },
+  engine() {
+    const ev = O.byId(O.ENGINES, spec.engine).kind === 'electric', hp = (id: string) => `${perf({ ...reconcile({ ...spec, engine: id }), tune: 1 }).hp} hp`;
+    return [
+      group('Engine', options('Engine', O.ENGINES.map((e) => ({ ...e, value: hp(e.id) })), spec.engine, (engine) => change({ engine }, ev !== engine.startsWith('ev')))),
+      group('Tuning', slider('Power', LIMITS.tune, spec.tune, pct, (tune) => change({ tune })), slider('Gearing', LIMITS.finalDrive, spec.finalDrive, (v) => `${axleRatio({ ...spec, finalDrive: v }).toFixed(2)}, ${v < 3.3 ? 'top speed' : v > 4.1 ? 'acceleration' : 'balanced'}`, (finalDrive) => change({ finalDrive }))),
+      group('Driven wheels', chips('Driven wheels', O.DRIVES, spec.drive, (v) => change({ drive: v as CarSpec['drive'] }))),
+      ev ? group('Gearbox', el('p', { cls: 'note', textContent: 'Electric cars run one gear, so there is nothing to shift.' })) : group('Gearbox', chips('Gearbox', O.GEARBOXES.filter((g) => g.id !== 'ev'), spec.gearbox, (gearbox) => change({ gearbox }))),
+    ];
+  },
+  handling() {
+    return [
+      group('Suspension', slider('Ride height', LIMITS.ride, spec.ride, cm, (ride) => change({ ride })), slider('Stiffness', LIMITS.stiffness, spec.stiffness, (v) => `${pct(v)}, ${v < 0.85 ? 'soft' : v > 1.4 ? 'race' : 'firm'}`, (stiffness) => change({ stiffness }))),
+      group('Brakes', chips('Brakes', O.BRAKES, spec.brakes, (brakes) => change({ brakes })), toggle('Anti-lock brakes', spec.abs, (abs) => change({ abs }))),
+      group('Weight', slider('Body weight', LIMITS.weight, spec.weight, pct, (weight) => change({ weight }))),
+    ];
+  },
+};
+function drawPanel(): void { $('panel').replaceChildren(...PANELS[tab]()); }
+function drawTabs(): void {
+  $('tabs').replaceChildren(...TABS.map(([id, name, view]) => {
+    const b = el('button', { type: 'button', innerHTML: ICON[id] }, name);
+    b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(id === tab));
+    b.onclick = () => { tab = id; drawTabs(); drawPanel(); $('panel').scrollTop = 0; viewer?.look(view); };
+    return b;
+  }));
+}
+function drawAll(): void { nameBox.value = spec.name; drawTools(); drawSpecs(); drawTabs(); drawPanel(); }
+
+/* ---------- toast and dialogs ---------- */
+let toastTimer = 0;
+function toast(text: string, action?: [string, () => void]): void {
+  const t = $('toast'); t.replaceChildren(text);
+  if (action) t.append(el('button', { type: 'button', textContent: action[0], onclick: () => { action[1](); t.classList.remove('on'); } }));
+  const host = document.querySelector('dialog[open]') ?? document.body; host.append(t); // stay above an open dialog
+  t.classList.add('on'); clearTimeout(toastTimer); toastTimer = window.setTimeout(() => t.classList.remove('on'), 4200);
+}
+function dialog(...kids: (Node | string)[]): HTMLDialogElement {
+  const d = el('dialog', {}, ...kids), x = el('button', { cls: 'icon x', type: 'button', ariaLabel: 'Close', innerHTML: ICON.x, onclick: () => d.close() });
+  d.append(x); d.onclick = (e) => { if (e.target === d) d.close(); }; d.onclose = () => { document.body.append($('toast')); d.remove(); };
+  document.body.append(d); d.showModal(); return d;
+}
+async function copyCar(): Promise<void> {
+  const code = encode(spec), text = embedded ? code : `${location.origin}${location.pathname}#car=${code}`;
+  try { await navigator.clipboard.writeText(text); toast(embedded ? 'Car code copied' : 'Link copied'); } catch { const box = el('input', { value: text, readOnly: true }); dialog(el('h1', { textContent: 'Copy this' }), el('div', { cls: 'paste' }, box)); box.select(); }
+}
+
+const jpeg = (url: string) => Uint8Array.from(atob(url.split(',')[1]), (c) => c.charCodeAt(0));
+async function download(btn: HTMLButtonElement): Promise<void> {
+  btn.disabled = true; const label = btn.innerHTML; btn.textContent = 'Building your mod…';
+  await new Promise((r) => setTimeout(r, 30));
+  try {
+    const { filename, data } = exportZip(spec, viewer ? jpeg(viewer.snapshot(640, 360)) : undefined), blob = new Blob([data as BlobPart], { type: 'application/zip' });
+    if (embedded) {
+      const d = await window.claude!.use('downloads');
+      if (!d) throw new Error('Downloads are not available in this view');
+      await d.save({ filename, data: blob });
+    } else {
+      const a = el('a', { href: URL.createObjectURL(blob), download: filename }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 20000);
+    }
+    toast(`${filename} is ready`);
+  } catch (e) { console.error('Export failed', e); toast(e instanceof Error && e.message ? e.message : 'The download did not finish. Try again.'); }
+  btn.disabled = false; btn.innerHTML = label;
+}
+function openExport(): void {
+  settle();
+  const get = el('button', { cls: 'btn go', type: 'button', innerHTML: ICON.send }, 'Download the mod'); get.onclick = () => void download(get);
+  const li = (...k: (Node | string)[]) => el('li', {}, ...k), b = (t: string) => el('b', { textContent: t });
+  dialog(
+    el('h1', { textContent: `Drive the ${spec.name}` }), el('p', { textContent: 'You get one zip file. BeamNG.drive loads it as a new car.' }),
+    el('ol', {},
+      li('Download the zip on the PC that runs BeamNG.drive. Do not unzip it.'),
+      li('Open the BeamNG launcher, choose ', b('Manage User Folder'), ', then ', b('Open in Explorer'), '.'),
+      li('Put the zip in the ', b('mods'), ' folder there. Create the folder if it is missing.'),
+      li('Start the game, pick any map, open ', b('Vehicles'), ' and search for ', b(spec.name), '.')),
+    el('p', { cls: 'note', textContent: 'Exporting again with the same name replaces the old version of this car.' }),
+    el('div', { cls: 'row' }, get, el('button', { cls: 'btn', type: 'button', textContent: embedded ? 'Copy car code' : 'Copy link to this car', onclick: () => void copyCar() })),
+  );
+}
+
+interface Saved { spec: CarSpec; pic: string }
+function openGarage(): void {
+  settle();
+  const cars = (): Saved[] => store.get<Saved[]>('garage', []).map((c) => ({ spec: sanitize(c.spec), pic: /^data:image\/jpeg;base64,/.test(c.pic) ? c.pic : '' }));
+  const grid = el('div', { cls: 'cars' });
+  const draw = () => {
+    const all = cars();
+    grid.replaceChildren(...all.map((c, i) => el('article', {},
+      el('button', { cls: 'load', type: 'button', onclick: () => { replace(c.spec); d.close(); } }, el('img', { src: c.pic, alt: '' }), c.spec.name),
+      el('button', { cls: 'icon del', type: 'button', ariaLabel: `Remove ${c.spec.name}`, innerHTML: ICON.x, onclick: () => { store.set('garage', all.filter((_, j) => j !== i)); draw(); toast(`${c.spec.name} removed`, ['Undo', () => { store.set('garage', all); draw(); }]); } }))));
+    if (!all.length) grid.replaceChildren(el('p', { cls: 'note', textContent: 'No saved cars yet. Save this one to start your collection.' }));
+  };
+  const save = el('button', { cls: 'btn go', type: 'button', textContent: `Save ${spec.name}` });
+  save.onclick = () => {
+    const c: Saved = { spec, pic: viewer?.snapshot(320, 200) ?? '' };
+    if (!store.set('garage', [c, ...cars().filter((x) => x.spec.name !== spec.name)])) { toast('This browser is out of storage space'); return; }
+    draw(); toast(`${spec.name} saved`);
+  };
+  const inp = el('input', { placeholder: 'Paste a car link or code', ariaLabel: 'Car link or code', autocomplete: 'off' });
+  const open = () => { const s = decode(inp.value.trim().split('#car=').pop()!); if (!s) { toast('That is not a car code'); return; } replace(s); d.close(); };
+  inp.onkeydown = (e) => { if (e.key === 'Enter') open(); };
+  const env = embedded ? 'Preview' : /^(localhost|127\.)/.test(location.hostname) ? 'Local' : location.pathname.includes('/dev/') ? 'Development' : 'Production';
+  const about = el('dl', { cls: 'about' });
+  for (const [k, v] of [['Version', __VERSION__], ['Commit', __COMMIT__], ['Environment', env], ['Build date', __BUILT__]]) about.append(el('dt', { textContent: k }), el('dd', { textContent: v }));
+  const d = dialog(el('h1', { textContent: 'Garage' }), grid, el('div', { cls: 'row', style: 'margin:0 0 16px' } as never, save, el('button', { cls: 'btn', type: 'button', textContent: embedded ? 'Copy car code' : 'Copy link', onclick: () => void copyCar() })),
+    el('div', { cls: 'paste' }, inp, el('button', { cls: 'btn', type: 'button', textContent: 'Open', onclick: open })), el('details', {}, el('summary', { textContent: `About Car Designer ${__VERSION__}` }), about));
+  draw();
+}
+
+$('go').append(
+  el('button', { cls: 'btn', type: 'button', innerHTML: ICON.dice, onclick: () => { replace(randomSpec()); viewer?.look('hero'); } }, 'Surprise me'),
+  el('button', { cls: 'btn go', type: 'button', innerHTML: ICON.send, onclick: openExport }, 'Send to BeamNG'),
+);
+addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || (e.target instanceof HTMLInputElement && e.target.type === 'text') || document.querySelector('dialog[open]')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' || k === 'y') { e.preventDefault(); step(k === 'z' && !e.shiftKey); }
+});
+addEventListener('pagehide', settle);
+
+viewer?.update(spec, true);
+drawAll();

@@ -1,0 +1,37 @@
+# Car Designer
+
+Design a car in 3D, then drive it in BeamNG.drive.
+
+Pick one of 12 body styles, change its size, paint, trim, wheels, engine and suspension, and press **Send to BeamNG**. You get a zip that BeamNG.drive loads as a new vehicle.
+
+## Install an exported car
+
+1. Open the BeamNG launcher, choose **Manage User Folder**, then **Open in Explorer**.
+2. Put the zip in the `mods` folder, without unzipping it.
+3. Start the game and search for the car's name under **Vehicles**.
+
+If a car misbehaves, press `~` in the game and look for red lines that mention `cardesigner_`.
+
+## Develop
+
+```
+npm install
+npm run dev          # local server
+npm test             # geometry, export and soft-body checks
+npm run build        # production build in dist/
+npm run build:single # one self-contained HTML file in dist-single/
+```
+
+| Folder | What it does |
+| --- | --- |
+| `src/model` | Body styles, options, performance estimates, saved-car format |
+| `src/geometry` | Builds the 3D car from a spec |
+| `src/beamng` | Writes the mod: soft-body structure, powertrain, mesh, materials, zip |
+| `src/ui` | 3D showroom and controls |
+| `test/softbody.ts` | Small physics simulator that loads the exported file and checks the car stands, steers and survives a drop |
+
+Exported cars are self-contained and use none of BeamNG's own parts except its engine sounds. The simulator is a stand-in, not the game: handling still needs a check in BeamNG.drive itself.
+
+## Releases
+
+Merging to `main` publishes to `/dev/` on GitHub Pages. Production changes only when someone runs **Promote Car Designer > Prod** and names the version they checked. The version, commit and environment are shown in the app under Garage, About.
