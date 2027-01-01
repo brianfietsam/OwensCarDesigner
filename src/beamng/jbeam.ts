@@ -57,18 +57,21 @@ export function buildJbeam(s: CarSpec, car: CarModel, slug: string, meshes: { na
     ['name', 'hubGroup', 'group', 'node1:', 'node2:', 'nodeS', 'nodeArm:', 'wheelDir'],
     { selfCollision: false }, { collision: true },
     hubs(F)[0], { wheelOffset: 0 }, hubs(F)[1], { numRays: st.rays },
-    { hubTreadBeamSpring: Math.round(7e5 * hubK), hubTreadBeamDamp: 7 }, { hubPeripheryBeamSpring: Math.round(7e5 * hubK), hubPeripheryBeamDamp: 7 }, { hubSideBeamSpring: Math.round(1e6 * hubK), hubSideBeamDamp: 7 },
+    { hubTreadBeamSpring: Math.round(5e5 * hubK), hubTreadBeamDamp: 6 }, { hubPeripheryBeamSpring: Math.round(5e5 * hubK), hubPeripheryBeamDamp: 6 }, { hubSideBeamSpring: Math.round(8e5 * hubK), hubSideBeamDamp: 6 },
     { hubNodeWeight: st.hubNodeWeight }, { hubNodeMaterial: '|NM_METAL' }, { hubFrictionCoef: 0.5 },
     { hubBeamDeform: Math.round(60000 * m), hubBeamStrength: Math.round(160000 * m) },
     { hasTire: true }, ...tires(F),
-    { wheelSideBeamSpring: psi * 550, wheelSideBeamDamp: 22 }, { wheelSideBeamSpringExpansion: 281000, wheelSideBeamDampExpansion: 30 },
-    { wheelReinfBeamSpring: 15000, wheelReinfBeamDamp: 140 }, { wheelTreadBeamSpring: 50000, wheelTreadBeamDamp: 50 }, { wheelTreadReinfBeamSpring: 120000, wheelTreadReinfBeamDamp: 40 },
-    { wheelPeripheryBeamSpring: 35000, wheelPeripheryBeamDamp: 23 }, { wheelPeripheryReinfBeamSpring: 95000, wheelPeripheryReinfBeamDamp: 23 },
+    // Tire nodes weigh about 200 g. Damping much above these values is more than one physics step can absorb: it feeds the tire
+    // energy instead of removing it, and the wheel shakes. test/rolling.ts checks the margin.
+    { wheelSideBeamSpring: psi * 550, wheelSideBeamDamp: 10 }, { wheelSideBeamSpringExpansion: 281000, wheelSideBeamDampExpansion: 14 }, { wheelSideTransitionZone: 0.09, wheelSideBeamPrecompression: 0.98 },
+    { wheelReinfBeamSpring: 15000, wheelReinfBeamDamp: 45 }, { wheelReinfBeamDampCutoffHz: 250, wheelReinfBeamPrecompression: 0.98 },
+    { wheelTreadBeamSpring: 50000, wheelTreadBeamDamp: 20 }, { wheelTreadBeamDampCutoffHz: 500, wheelTreadBeamPrecompression: 0.98 }, { wheelTreadReinfBeamSpring: 120000, wheelTreadReinfBeamDamp: 16 }, { wheelTreadReinfBeamDampCutoffHz: 500, wheelTreadReinfBeamPrecompression: 0.98 },
+    { wheelPeripheryBeamSpring: 35000, wheelPeripheryBeamDamp: 10 }, { wheelPeripheryBeamDampCutoffHz: 500, wheelPeripheryBeamPrecompression: 0.98 }, { wheelPeripheryReinfBeamSpring: 95000, wheelPeripheryReinfBeamDamp: 10 }, { wheelPeripheryReinfBeamDampCutoffHz: 500, wheelPeripheryReinfBeamPrecompression: 0.98 },
     { wheelSideBeamDeform: 15000, wheelSideBeamStrength: 22000 }, { wheelTreadBeamDeform: 12000, wheelTreadBeamStrength: 18000 }, { wheelPeripheryBeamDeform: 40000, wheelPeripheryBeamStrength: 45000 },
-    { nodeWeight: st.tireNodeWeight[0] }, { nodeMaterial: '|NM_RUBBER' }, { pressurePSI: psi }, { dragCoef: 5 },
+    { nodeWeight: st.tireNodeWeight[0] }, { nodeMaterial: '|NM_RUBBER' }, { triangleCollision: false }, { pressurePSI: psi }, { dragCoef: 5 },
     { frictionCoef: +(tire.mu * mu).toFixed(3), slidingFrictionCoef: +(tire.slide * mu).toFixed(3), stribeckExponent: 1.75, treadCoef: tire.tread },
     { noLoadCoef: 1.36, loadSensitivitySlope: +(0.00016 / m).toFixed(6), fullLoadCoef: 0.5, softnessCoef: tire.soft },
-    { enableBrakeThermals: false }, { enableABS: s.abs }, { brakeSpring: Math.round(60 * byId(BRAKES, s.brakes).k) },
+    { enableBrakeThermals: false }, { enableABS: s.abs }, { brakeSpring: Math.round(110 * byId(BRAKES, s.brakes).k) },
   ];
   for (const c of CORNERS) {
     const q = st.corners[c], front = c[0] === 'F';

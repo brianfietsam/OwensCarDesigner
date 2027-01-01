@@ -46,6 +46,7 @@ cd desktop && npm install && npm start # the Windows app, after npm run build
 | `desktop` | The Windows app: finds BeamNG, writes the mod, updates itself |
 | `pwa` | Offline copy and updates: the service worker and the build step that lists its files |
 | `test/softbody.ts` | Small physics simulator that loads the exported file and checks the car stands, steers and survives a drop |
+| `test/rolling.ts` | Builds the wheels ring by ring, rolls the car at 108 km/h and checks that they do not wobble |
 
 Exported cars are self-contained and use none of BeamNG's own parts except its engine sounds. The simulator is a stand-in, not the game: handling still needs a check in BeamNG.drive itself.
 
