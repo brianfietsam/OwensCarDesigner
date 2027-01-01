@@ -11,7 +11,7 @@ import { decode, encode, fromPreset, goCrazy, LIMITS, reconcile, sanitize, type 
 import { changeBody, changeVariant, surprise, variantsOf } from './model/variants';
 import { chips, el, group, options, picks, slider, swatches, toggle } from './ui/controls';
 import { ICON } from './ui/icons';
-import { checkForUpdate, install, installWay, restart, startPwa, updatable } from './ui/pwa';
+import { checkForUpdate, install, INSTALLER, installWay, restart, startPwa, updatable } from './ui/pwa';
 import { silhouette } from './ui/silhouette';
 import { rev } from './ui/sound';
 import { Viewer, type View } from './ui/viewer';
@@ -21,7 +21,7 @@ const store = {
   get<T>(k: string, d: T): T { try { return (JSON.parse(localStorage.getItem(k) ?? 'null') as T) ?? d; } catch { return d; } },
   set(k: string, v: unknown): boolean { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
 };
-const embedded = !!window.claude;
+const embedded = !!window.claude, SITE = 'https://brianfietsam.github.io/OwensCarDesigner/';
 
 /* ---------- state ---------- */
 const shared = location.hash.startsWith('#car=') ? decode(location.hash.slice(5)) : null;
@@ -221,7 +221,7 @@ function dialog(...kids: (Node | string)[]): HTMLDialogElement {
   document.body.append(d); d.showModal(); return d;
 }
 async function copyCar(): Promise<void> {
-  const code = encode(spec), text = embedded ? code : `${location.origin}${location.pathname}#car=${code}`;
+  const code = encode(spec), text = embedded ? code : `${window.desktop ? SITE : location.origin + location.pathname}#car=${code}`;
   try { await navigator.clipboard.writeText(text); toast(embedded ? 'Car code copied' : 'Link copied'); } catch { const box = el('input', { value: text, readOnly: true }); dialog(el('h1', { textContent: 'Copy this' }), el('div', { cls: 'paste' }, box)); box.select(); }
 }
 
@@ -242,10 +242,35 @@ async function download(btn: HTMLButtonElement): Promise<void> {
   } catch (e) { console.error('Export failed', e); toast(e instanceof Error && e.message ? e.message : 'The download did not finish. Try again.'); }
   btn.disabled = false; btn.innerHTML = label;
 }
+const b = (t: string) => el('b', { textContent: t });
+const boostNote = () => (spec.crazy.on && spec.crazy.boost ? [el('p', {}, 'While driving, press ', b(BOOST_KEY.toUpperCase()), ' for rocket boost and ', b(JUMP_KEY.toUpperCase()), ' to jump.')] : []);
+
+/** The Windows app writes the car into the game's mods folder itself. */
+async function sendToGame(btn: HTMLButtonElement): Promise<void> {
+  const desk = window.desktop!; settle(); btn.disabled = true;
+  await new Promise((r) => setTimeout(r, 30));
+  try {
+    const { filename, data } = exportZip(spec, viewer ? jpeg(viewer.snapshot(640, 360)) : undefined), sent = await desk.sendMod(filename, data);
+    const mods = el('button', { cls: 'btn', type: 'button', textContent: 'Open mods folder', onclick: () => void desk.openMods() });
+    if (sent.ok) {
+      const play = el('button', { cls: 'btn go', type: 'button', textContent: 'Start BeamNG.drive' });
+      play.onclick = async () => { toast(await desk.startGame() ? 'Starting BeamNG.drive' : 'Could not start it. Open BeamNG.drive yourself.'); };
+      dialog(el('h1', { textContent: `${spec.name} is in BeamNG.drive` }), el('p', {}, 'In the game, open ', b('Vehicles'), ' and search for ', b(spec.name), '. If the game was already running and the car is not there, restart the game.'), ...boostNote(),
+        el('p', { cls: 'note', textContent: 'Sending a car with the same name again replaces the old version.' }), el('div', { cls: 'row' }, play, mods));
+    } else if (sent.reason === 'no-game') {
+      const pick = el('button', { cls: 'btn go', type: 'button', textContent: 'Choose folder' });
+      const d = dialog(el('h1', { textContent: 'Where is BeamNG.drive?' }), el('p', { textContent: 'Its folder was not found on this PC. If the game is new here, start it once and try again.' }),
+        el('p', {}, 'If you moved the folder, open the BeamNG launcher and choose ', b('Manage User Folder'), ' to see where it is, then pick that folder here.'), el('div', { cls: 'row' }, pick));
+      pick.onclick = async () => { const r = await desk.chooseFolder(); if (r === 'ok') { d.close(); void sendToGame(btn); } else if (r === 'wrong') toast('That does not look like a BeamNG folder'); };
+    } else if (sent.reason === 'busy') toast('BeamNG.drive is using this car. Close the game and send it again.');
+    else toast(`Could not save the car: ${sent.message}`);
+  } catch (e) { console.error('Export failed', e); toast('Could not send the car. Try again.'); }
+  btn.disabled = false;
+}
 function openExport(): void {
   settle();
   const get = el('button', { cls: 'btn go', type: 'button', innerHTML: ICON.send }, 'Download the mod'); get.onclick = () => void download(get);
-  const li = (...k: (Node | string)[]) => el('li', {}, ...k), b = (t: string) => el('b', { textContent: t });
+  const li = (...k: (Node | string)[]) => el('li', {}, ...k);
   dialog(
     el('h1', { textContent: `Drive the ${spec.name}` }), el('p', { textContent: 'You get one zip file. BeamNG.drive loads it as a new car.' }),
     el('ol', {},
@@ -253,7 +278,7 @@ function openExport(): void {
       li('Open the BeamNG launcher, choose ', b('Manage User Folder'), ', then ', b('Open in Explorer'), '.'),
       li('Put the zip in the ', b('mods'), ' folder there. Create the folder if it is missing.'),
       li('Start the game, pick any map, open ', b('Vehicles'), ' and search for ', b(spec.name), '.')),
-    ...(spec.crazy.on && spec.crazy.boost ? [el('p', {}, 'While driving, press ', b(BOOST_KEY.toUpperCase()), ' for rocket boost and ', b(JUMP_KEY.toUpperCase()), ' to jump.')] : []),
+    ...boostNote(),
     el('p', { cls: 'note', textContent: 'Exporting again with the same name replaces the old version of this car.' }),
     el('div', { cls: 'row' }, get, el('button', { cls: 'btn', type: 'button', textContent: embedded ? 'Copy car code' : 'Copy link to this car', onclick: () => void copyCar() })),
   );
@@ -261,6 +286,13 @@ function openExport(): void {
 
 function openInstall(): void {
   if (installWay() === 'prompt') { void install(); return; }
+  if (installWay() === 'windows') {
+    dialog(el('h1', { textContent: "Get Owen's Car Designer for Windows" }), el('p', { textContent: 'It puts your cars straight into BeamNG.drive, works without internet and updates itself.' }),
+      el('ol', {}, el('li', { textContent: 'Download the installer and open it.' }), el('li', {}, 'If Windows says it protected your PC, choose ', b('More info'), ', then ', b('Run anyway'), '. It says that because the app has no paid certificate.')),
+      el('p', { cls: 'note', textContent: 'To move a saved car over, use Copy link in the Garage here and paste it in the Garage there.' }),
+      el('div', { cls: 'row' }, el('a', { cls: 'btn go', href: INSTALLER, textContent: 'Download for Windows' })));
+    return;
+  }
   dialog(el('h1', { textContent: "Install Owen's Car Designer" }), el('p', { textContent: 'It gets its own icon, works without internet and updates itself.' }),
     el('ol', {}, el('li', {}, 'Tap the ', el('b', { textContent: 'Share' }), ' button in your browser.'), el('li', {}, 'Choose ', el('b', { textContent: 'Add to Home Screen' }), '.')));
 }
@@ -286,7 +318,7 @@ function openGarage(): void {
   const inp = el('input', { placeholder: 'Paste a car link or code', ariaLabel: 'Car link or code', autocomplete: 'off' });
   const open = () => { const s = decode(inp.value.trim().split('#car=').pop()!); if (!s) { toast('That is not a car code'); return; } replace(s); d.close(); };
   inp.onkeydown = (e) => { if (e.key === 'Enter') open(); };
-  const env = embedded ? 'Preview' : /^(localhost|127\.)/.test(location.hostname) ? 'Local' : 'Production';
+  const env = window.desktop ? 'Windows app' : embedded ? 'Preview' : /^(localhost|127\.)/.test(location.hostname) ? 'Local' : 'Production';
   const about = el('dl', { cls: 'about' });
   for (const [k, v] of [['Version', __VERSION__], ['Commit', __COMMIT__], ['Environment', env], ['Build date', __BUILT__]]) about.append(el('dt', { textContent: k }), el('dd', { textContent: v }));
   const upd = el('button', { cls: 'btn', type: 'button', textContent: 'Check for updates' });
@@ -303,7 +335,7 @@ function openGarage(): void {
 
 $('go').append(
   el('button', { cls: 'btn', type: 'button', innerHTML: ICON.dice, onclick: () => { const next = surprise(); replace(spec.crazy.on ? goCrazy(next) : next); viewer?.look('hero'); } }, 'Surprise me'),
-  el('button', { cls: 'btn go', type: 'button', innerHTML: ICON.send, onclick: openExport }, 'Send to BeamNG'),
+  el('button', { cls: 'btn go', type: 'button', innerHTML: ICON.send, onclick: (e) => { if (window.desktop) void sendToGame(e.currentTarget as HTMLButtonElement); else openExport(); } }, 'Send to BeamNG'),
 );
 addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || (e.target instanceof HTMLInputElement && e.target.type === 'text') || document.querySelector('dialog[open]')) return;

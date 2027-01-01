@@ -14,7 +14,13 @@ The **Crazy** tab switches on crazy mode: bend or stretch the body, drive on don
 
 If a car misbehaves, press `~` in the game and look for red lines that mention `cardesigner_`.
 
-## Install the app
+## Windows app
+
+Download [Owens-Car-Designer-Setup.exe](https://github.com/brianfietsam/OwensCarDesigner/releases/latest/download/Owens-Car-Designer-Setup.exe) and open it. Windows may say it protected your PC, because the installer has no paid certificate: choose **More info**, then **Run anyway**.
+
+**Send to BeamNG** puts the car straight into the game's `mods` folder. The app finds that folder by itself, also when it was moved in the BeamNG launcher, and asks if it can't. It downloads new versions in the background and installs them when you close it, or right away if you press **Restart**.
+
+## Use it in a browser or on a phone
 
 Open the site and press the install button at the top (Chrome or Edge, on Android or a PC). On an iPhone or iPad, use Share, then Add to Home Screen. The app then works without internet.
 
@@ -28,6 +34,7 @@ npm run dev          # local server
 npm test             # geometry, export and soft-body checks
 npm run build        # production build in dist/
 npm run build:single # one self-contained HTML file in dist-single/
+cd desktop && npm install && npm start # the Windows app, after npm run build
 ```
 
 | Folder | What it does |
@@ -36,6 +43,7 @@ npm run build:single # one self-contained HTML file in dist-single/
 | `src/geometry` | Builds the 3D car from a spec |
 | `src/beamng` | Writes the mod: soft-body structure, powertrain, mesh, materials, zip |
 | `src/ui` | 3D showroom and controls |
+| `desktop` | The Windows app: finds BeamNG, writes the mod, updates itself |
 | `pwa` | Offline copy and updates: the service worker and the build step that lists its files |
 | `test/softbody.ts` | Small physics simulator that loads the exported file and checks the car stands, steers and survives a drop |
 
@@ -43,6 +51,6 @@ Exported cars are self-contained and use none of BeamNG's own parts except its e
 
 ## Releases
 
-There is one version, and it is live: merging to `main` runs the tests and publishes to https://brianfietsam.github.io/OwensCarDesigner/. Installed apps pick it up by themselves. To undo a release, revert its commit on `main`. The version and commit are shown in the app under Garage, About.
+There is one version, and it is live: merging to `main` runs the tests and publishes to https://brianfietsam.github.io/OwensCarDesigner/. The same merge builds the Windows installer, tests it on Windows and publishes it as a GitHub release, so raise the version in `package.json` with every change. Installed apps pick it up by themselves. To undo a release, revert its commit on `main`. The version and commit are shown in the app under Garage, About.
 
 The old `/dev/` address sends people to the app (`public/dev`).

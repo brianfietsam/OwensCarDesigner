@@ -1,4 +1,7 @@
 node_modules
 dist
 dist-single
+desktop/web
+desktop/release*
+desktop/smoke-*.png
 *.log

@@ -1,0 +1,70 @@
+{
+  "name": "owens-car-designer",
+  "productName": "Owen's Car Designer",
+  "description": "Design a car in 3D, then drive it in BeamNG.drive.",
+  "author": "Owen's Car Designer",
+  "homepage": "https://github.com/brianfietsam/OwensCarDesigner",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "web": "node web.mjs",
+    "start": "npm run web && electron .",
+    "dist": "npm run web && node build.mjs"
+  },
+  "build": {
+    "appId": "io.github.brianfietsam.owenscardesigner",
+    "files": [
+      "main.mjs",
+      "beamng.mjs",
+      "preload.cjs",
+      "web/**",
+      "!web/sw.js",
+      "!web/dev{,/**}",
+      "!web/manifest.webmanifest"
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "none"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "web/icon-512.png",
+      "executableName": "OwensCarDesigner"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "Owen's Car Designer",
+      "uninstallDisplayName": "Owen's Car Designer",
+      "artifactName": "Owens-Car-Designer-Setup.${ext}",
+      "runAfterFinish": true
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "brianfietsam",
+      "repo": "OwensCarDesigner"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
+  }
+}
