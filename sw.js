@@ -1,6 +1,6 @@
 /* Keeps a full copy of the app on the device. The build fills in FILES with [path, sha256], so every build is a new worker. */
-const FILES = [["assets/archivo-extra-wdth-normal-BoUv0zl9.woff2","sha256-kjJZqmZneTyxqnpovP/1nueShj5S7B3RM9j5daOA+Pk="],["assets/archivo-latin-ext-wdth-normal-DuKOGBle.woff2","sha256-8xKbzk9fXITzUZaOMM4wZes6hF2Zlpqo20ouGxotUOI="],["assets/archivo-latin-wdth-normal-BR9ZVb0p.woff2","sha256-/gBjfQiBgtXlxJnEkagK0aHU7crfXykbwTrNYcYKwpE="],["assets/archivo-vietnamese-wdth-normal-C1wPPP73.woff2","sha256-u5HzYVfI5zGMJ7NixyLPLovhgae4IwC5fBZf+Q+v+N0="],["assets/index-BvJf0-O4.js","sha256-IRpIACAoTHq+TCIy+qfx+4aMeAhaWwWZ3EpGcC57vAA="],["assets/index-DCxId-KN.css","sha256-DssOrpeWSDXUSTAhMjdmqvWZWgHn9J4KK41lxd2C3qQ="],["index.html","sha256-V1N+ZKwBuQ66hqN6UPBUTLXrPZKmVOqwvS0Nr4amEPQ="]];
-const VERSION = "28d44b336b38";
+const FILES = [["assets/archivo-extra-wdth-normal-BoUv0zl9.woff2","sha256-kjJZqmZneTyxqnpovP/1nueShj5S7B3RM9j5daOA+Pk="],["assets/archivo-latin-ext-wdth-normal-DuKOGBle.woff2","sha256-8xKbzk9fXITzUZaOMM4wZes6hF2Zlpqo20ouGxotUOI="],["assets/archivo-latin-wdth-normal-BR9ZVb0p.woff2","sha256-/gBjfQiBgtXlxJnEkagK0aHU7crfXykbwTrNYcYKwpE="],["assets/archivo-vietnamese-wdth-normal-C1wPPP73.woff2","sha256-u5HzYVfI5zGMJ7NixyLPLovhgae4IwC5fBZf+Q+v+N0="],["assets/index-Cr32xNiY.js","sha256-3PJgyhhJ7WOIqbC4ECsz9kNfkySA7vDWuypUJO7OLBo="],["assets/index-DCxId-KN.css","sha256-DssOrpeWSDXUSTAhMjdmqvWZWgHn9J4KK41lxd2C3qQ="],["index.html","sha256-Mdw+O7QfjngeBUqi16WMa2Rq71vR8pt8iSbfanZfDwA="]];
+const VERSION = "6beff68f73e7";
 const scope = new URL(self.registration.scope);
 // Every site of this account shares one cache store, so only touch names that start with this address.
 const mine = `car-designer|${scope.href}|`;
