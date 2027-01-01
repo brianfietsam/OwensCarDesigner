@@ -6,6 +6,8 @@ import { slugOf } from '../src/beamng/export';
 import { fromPreset } from '../src/model/spec';
 import { PRESETS } from '../src/model/presets';
 // @ts-expect-error plain JavaScript, shared with the Windows app
+import * as reportModule from '../desktop/report.mjs';
+// @ts-expect-error plain JavaScript, shared with the Windows app
 import * as beamng from '../desktop/beamng.mjs';
 
 const { findUserFolder, putMod, userFolderOf, MOD_NAME } = beamng as {
@@ -54,5 +56,23 @@ describe('sending a mod', () => {
   it('accepts only names this app makes', () => {
     for (const n of ['../evil.zip', 'cardesigner_../x.zip', 'other.zip', 'cardesigner_a.exe']) expect(() => putMod(local, n, new Uint8Array())).toThrow();
     for (const name of ['Owen’s ÜBER car!!', '日本', 'x'.repeat(32), '\uFDFA'.repeat(32)]) expect(`${slugOf({ ...fromPreset(PRESETS[0]), name })}.zip`).toMatch(MOD_NAME);
+  });
+});
+
+describe('the log', () => {
+  const { hideHome, openLog } = reportModule as { hideHome(t: string, home: string): string; openLog(dir: string): { log(k: string, d?: unknown): void; closed(): void; diedLastTime: boolean } };
+  it('leaves out the Windows user name, however the path is written', () => {
+    const home = 'C:\\Users\\Some One';
+    for (const t of [`${home}\\AppData`, 'C:/Users/Some One/AppData', JSON.stringify(`${home}\\AppData`), 'file:///C:/Users/Some%20One/x', 'c:\\users\\some one\\x']) expect(hideHome(t, home)).not.toMatch(/some( |%20)one/i);
+  });
+  it('knows whether the last run was closed or cut off', () => {
+    const dir = join(local, 'logs');
+    const first = openLog(dir); expect(first.diedLastTime).toBe(false); first.log('start', { a: 1 });
+    const second = openLog(dir); expect(second.diedLastTime).toBe(true); second.closed();
+    expect(openLog(dir).diedLastTime).toBe(false); expect(readFileSync(join(dir, 'app.log'), 'utf8')).toMatch(/Z start {"a":1}\n$/);
+  });
+  it('does not grow without end', () => {
+    const dir = join(local, 'logs'), { log } = openLog(dir); writeFileSync(join(dir, 'app.log'), 'x'.repeat(1_100_000)); log('next');
+    expect(readFileSync(join(dir, 'app.log')).length).toBeLessThan(100); expect(readdirSync(dir)).toContain('app.old.log');
   });
 });

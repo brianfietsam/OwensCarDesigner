@@ -20,6 +20,8 @@ Download [Owens-Car-Designer-Setup.exe](https://github.com/brianfietsam/OwensCar
 
 **Send to BeamNG** puts the car straight into the game's `mods` folder. The app finds that folder by itself, also when it was moved in the BeamNG launcher, and asks if it can't. It downloads new versions in the background and installs them when you close it, or right away if you press **Restart**.
 
+If the app crashes it restarts itself and keeps your car. **Garage, About, Save problem report** writes one zip with the log, crash files, PC details and what Windows recorded about earlier crashes. Nothing is sent anywhere.
+
 ## Use it in a browser or on a phone
 
 Open the site and press the install button at the top (Chrome or Edge, on Android or a PC). On an iPhone or iPad, use Share, then Add to Home Screen. The app then works without internet.

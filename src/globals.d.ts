@@ -9,6 +9,9 @@ interface Window {
     chooseFolder(): Promise<'ok' | 'wrong' | 'cancelled'>;
     openMods(): Promise<void>;
     startGame(): Promise<boolean>;
+    saveReport(): Promise<'saved' | 'failed' | 'cancelled'>;
+    /** True once after the app was cut off instead of closed. */
+    diedLastTime(): Promise<boolean>;
     checkForUpdate(): Promise<'ready' | 'current' | 'offline'>;
     installUpdate(): Promise<void>;
     onUpdateReady(fn: () => void): void;
