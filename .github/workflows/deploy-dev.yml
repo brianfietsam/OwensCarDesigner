@@ -24,6 +24,8 @@ jobs:
           if git fetch origin gh-pages; then git worktree add site -B gh-pages origin/gh-pages; else git worktree add --orphan -b gh-pages site; fi
           rm -rf site/dev && cp -r dist site/dev
           node -p "require('./package.json').version" > site/dev/version.txt
+          # Dev and Production install as two apps, so give this one its own name
+          sed -i 's/"Car Designer"/"Car Designer Dev"/' site/dev/manifest.webmanifest
           touch site/.nojekyll
           cd site && git add -A && (git diff --cached --quiet || git commit -m "deploy: dev $(cat dev/version.txt) from ${GITHUB_SHA::7}")
           git push origin gh-pages
