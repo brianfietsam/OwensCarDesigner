@@ -50,9 +50,9 @@ async function appTest() {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer()); // the app must come back by itself
   let back = ''; for (let i = 0; i < 40 && back !== 'Smoke Test'; i++) { await wait(500); back = await app.evaluate(({ BrowserWindow }) => Promise.race([BrowserWindow.getAllWindows()[0].webContents.executeJavaScript("document.querySelector('#tabs button') ? document.querySelector('#name').value : ''").catch(() => ''), new Promise((r) => setTimeout(r, 2000, ''))])); }
   assert.equal(back, 'Smoke Test');
-  console.log('before the kill', app.process().pid, processes());
-  app.process().kill('SIGKILL'); // cut off, as in a real crash
-  for (let i = 0; i < 8; i++) { await wait(i ? 2000 : 300); const left = processes(); console.log(`after the kill, check ${i}:`, left || 'none left'); if (!left) break; }
+  process.kill(await app.evaluate(() => process.pid), 'SIGKILL'); // cut off, as in a real crash. On Windows the process started here is only a launcher.
+  for (let i = 0; i < 20; i++) { await wait(500); if (!processes()) break; }
+  assert.equal(processes(), '');
 
   const again = await launch(); assert.equal(await again.page.locator('#name').inputValue(), 'Smoke Test'); // work survives
   const zipPath = join(local, 'report.zip');
