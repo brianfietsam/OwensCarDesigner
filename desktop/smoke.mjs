@@ -20,6 +20,7 @@ const launch = async () => {
   await page.waitForSelector('#tabs button'); return { app, page };
 };
 const about = async (page) => { await page.getByLabel('Garage').click(); await page.locator('summary').click(); return (await page.locator('.about').innerText()).replace(/\s+/g, ' '); };
+const processes = () => process.platform !== 'win32' ? '' : execFileSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='OwensCarDesigner.exe'\" | ForEach-Object { '{0} parent {1} {2}' -f $_.ProcessId, $_.ParentProcessId, ([regex]::Match($_.CommandLine, '--type=[a-z-]+|--utility-sub-type=\S+').Value) }"]).toString().trim().replace(/\r?\n/g, ' | ');
 const send = (page) => page.locator('#go .go').click();
 
 async function appTest() {
@@ -49,7 +50,9 @@ async function appTest() {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer()); // the app must come back by itself
   let back = ''; for (let i = 0; i < 40 && back !== 'Smoke Test'; i++) { await wait(500); back = await app.evaluate(({ BrowserWindow }) => Promise.race([BrowserWindow.getAllWindows()[0].webContents.executeJavaScript("document.querySelector('#tabs button') ? document.querySelector('#name').value : ''").catch(() => ''), new Promise((r) => setTimeout(r, 2000, ''))])); }
   assert.equal(back, 'Smoke Test');
-  app.process().kill('SIGKILL'); await wait(2000); // cut off, as in a real crash
+  console.log('before the kill', app.process().pid, processes());
+  app.process().kill('SIGKILL'); // cut off, as in a real crash
+  for (let i = 0; i < 8; i++) { await wait(i ? 2000 : 300); const left = processes(); console.log(`after the kill, check ${i}:`, left || 'none left'); if (!left) break; }
 
   const again = await launch(); assert.equal(await again.page.locator('#name').inputValue(), 'Smoke Test'); // work survives
   const zipPath = join(local, 'report.zip');
@@ -83,4 +86,8 @@ async function updateTest() {
   const again = await launch(); assert.equal(await again.page.locator('#name').inputValue(), 'Keep Me'); await again.app.close(); server.close();
 }
 
-try { await (mode === 'update' ? updateTest() : appTest()); assert.deepEqual(errors, []); console.log('PASS', mode); process.exit(0); } catch (e) { console.error(e, errors); process.exit(1); }
+try { await (mode === 'update' ? updateTest() : appTest()); assert.deepEqual(errors, []); console.log('PASS', mode); process.exit(0); } catch (e) {
+  console.error(e, errors); console.log('still running:', processes());
+  const log = join(process.env.APPDATA ?? '', "Owen's Car Designer", 'logs', 'app.log'); if (existsSync(log)) console.log(readFileSync(log, 'utf8').slice(-4000));
+  process.exit(1);
+}
