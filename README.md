@@ -1,4 +1,4 @@
-# Car Designer
+# Owen's Car Designer
 
 Design a car in 3D, then drive it in BeamNG.drive.
 
@@ -41,4 +41,4 @@ Exported cars are self-contained and use none of BeamNG's own parts except its e
 
 ## Releases
 
-Merging to `main` publishes to `/dev/` on GitHub Pages. Production changes only when someone runs **Promote Car Designer > Prod** and names the version they checked. The version, commit and environment are shown in the app under Garage, About.
+Merging to `main` publishes to `/dev/` on GitHub Pages. Production changes only when someone runs **Promote Owen's Car Designer > Prod** and names the version they checked. The version, commit and environment are shown in the app under Garage, About.

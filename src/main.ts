@@ -216,7 +216,7 @@ function openExport(): void {
 
 function openInstall(): void {
   if (installWay() === 'prompt') { void install(); return; }
-  dialog(el('h1', { textContent: 'Install Car Designer' }), el('p', { textContent: 'It gets its own icon, works without internet and updates itself.' }),
+  dialog(el('h1', { textContent: "Install Owen's Car Designer" }), el('p', { textContent: 'It gets its own icon, works without internet and updates itself.' }),
     el('ol', {}, el('li', {}, 'Tap the ', el('b', { textContent: 'Share' }), ' button in your browser.'), el('li', {}, 'Choose ', el('b', { textContent: 'Add to Home Screen' }), '.')));
 }
 
@@ -252,7 +252,7 @@ function openGarage(): void {
     if (r === 'ready') upd.onclick = restart; else toast(r === 'current' ? 'You have the newest version' : 'Could not check. Are you online?');
   };
   const d = dialog(el('h1', { textContent: 'Garage' }), grid, el('div', { cls: 'row', style: 'margin:0 0 16px' } as never, save, el('button', { cls: 'btn', type: 'button', textContent: embedded ? 'Copy car code' : 'Copy link', onclick: () => void copyCar() })),
-    el('div', { cls: 'paste' }, inp, el('button', { cls: 'btn', type: 'button', textContent: 'Open', onclick: open })), el('details', {}, el('summary', { textContent: `About Car Designer ${__VERSION__}` }), about, ...(updatable() ? [el('div', { cls: 'row' }, upd)] : [])));
+    el('div', { cls: 'paste' }, inp, el('button', { cls: 'btn', type: 'button', textContent: 'Open', onclick: open })), el('details', {}, el('summary', { textContent: `About Owen's Car Designer ${__VERSION__}` }), about, ...(updatable() ? [el('div', { cls: 'row' }, upd)] : [])));
   draw();
 }
 

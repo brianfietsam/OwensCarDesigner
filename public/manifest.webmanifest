@@ -1,6 +1,6 @@
 {
-  "name": "Car Designer",
-  "short_name": "Car Designer",
+  "name": "Owen's Car Designer",
+  "short_name": "Owen's Car Designer",
   "description": "Design a car in 3D, then drive it in BeamNG.drive.",
   "start_url": "./",
   "scope": "./",
