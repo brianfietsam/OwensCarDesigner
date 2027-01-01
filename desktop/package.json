@@ -19,6 +19,7 @@
       "main.mjs",
       "beamng.mjs",
       "preload.cjs",
+      "report.mjs",
       "web/**",
       "!web/sw.js",
       "!web/dev{,/**}",
@@ -60,7 +61,8 @@
     "playwright-core": "^1.66.1"
   },
   "dependencies": {
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "fflate": "^0.8.4"
   },
   "overrides": {
     "electron-updater": {

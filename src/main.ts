@@ -297,6 +297,17 @@ function openInstall(): void {
     el('ol', {}, el('li', {}, 'Tap the ', el('b', { textContent: 'Share' }), ' button in your browser.'), el('li', {}, 'Choose ', el('b', { textContent: 'Add to Home Screen' }), '.')));
 }
 
+async function saveReport(): Promise<void> {
+  const r = await window.desktop!.saveReport().catch(() => 'failed');
+  if (r === 'saved') toast('Report saved'); else if (r === 'failed') toast('Could not save the report');
+}
+function offerReport(): void {
+  const save = el('button', { cls: 'btn go', type: 'button', textContent: 'Save problem report' });
+  const d = dialog(el('h1', { textContent: 'The app closed by itself last time' }), el('p', { textContent: 'Your car is still here. You can save a report and send it along, so this can be fixed.' }),
+    el('p', { cls: 'note', textContent: 'The zip has the app log, crash files and details of this PC such as its graphics card. It stays on this PC until you share it.' }), el('div', { cls: 'row' }, save, el('button', { cls: 'btn', type: 'button', textContent: 'Not now', onclick: () => d.close() })));
+  save.onclick = () => { d.close(); void saveReport(); };
+}
+
 interface Saved { spec: CarSpec; pic: string }
 function openGarage(): void {
   settle();
@@ -328,8 +339,9 @@ function openGarage(): void {
     upd.disabled = false; upd.textContent = r === 'ready' ? 'Restart to update' : 'Check for updates';
     if (r === 'ready') upd.onclick = restart; else toast(r === 'current' ? 'You have the newest version' : 'Could not check. Are you online?');
   };
+  const rep = el('button', { cls: 'btn', type: 'button', textContent: 'Save problem report', onclick: () => void saveReport() });
   const d = dialog(el('h1', { textContent: 'Garage' }), grid, el('div', { cls: 'row', style: 'margin:0 0 16px' } as never, save, el('button', { cls: 'btn', type: 'button', textContent: embedded ? 'Copy car code' : 'Copy link', onclick: () => void copyCar() })),
-    el('div', { cls: 'paste' }, inp, el('button', { cls: 'btn', type: 'button', textContent: 'Open', onclick: open })), el('details', {}, el('summary', { textContent: `About Owen's Car Designer ${__VERSION__}` }), about, ...(updatable() ? [el('div', { cls: 'row' }, upd)] : [])));
+    el('div', { cls: 'paste' }, inp, el('button', { cls: 'btn', type: 'button', textContent: 'Open', onclick: open })), el('details', {}, el('summary', { textContent: `About Owen's Car Designer ${__VERSION__}` }), about, ...(updatable() ? [el('div', { cls: 'row' }, upd, ...(window.desktop ? [rep] : []))] : [])));
   draw();
 }
 
@@ -357,3 +369,4 @@ startPwa({ changed: drawTools, ready: () => toast('An update is ready', ['Restar
 const seen = 'version', last = store.get(seen, '');
 if (last && last !== __VERSION__) toast(`Updated to version ${__VERSION__}`);
 store.set(seen, __VERSION__);
+void window.desktop?.diedLastTime().then((died) => { if (died) offerReport(); });

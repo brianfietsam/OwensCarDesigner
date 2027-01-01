@@ -6,9 +6,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import { strFromU8, unzipSync } from 'fflate';
 import { _electron } from 'playwright-core';
 
 const [mode, exe, feed] = process.argv.slice(2), { version } = JSON.parse(readFileSync(join(import.meta.dirname, '../package.json'), 'utf8'));
@@ -43,8 +44,24 @@ async function appTest() {
     await send(page); await page.getByText('Smoke Test is in BeamNG.drive').waitFor(); await page.getByLabel('Close').click();
   }
   const info = await about(page); console.log(info); assert.match(info, /Windows app/); if (exe) assert.ok(info.includes(version));
-  await app.close();
-  const again = await launch(); assert.equal(await again.page.locator('#name').inputValue(), 'Smoke Test'); await again.app.close(); // work survives a restart
+  await page.getByLabel('Close').click();
+
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer()); // the app must come back by itself
+  let back = ''; for (let i = 0; i < 40 && back !== 'Smoke Test'; i++) { await wait(500); back = await app.evaluate(({ BrowserWindow }) => Promise.race([BrowserWindow.getAllWindows()[0].webContents.executeJavaScript("document.querySelector('#tabs button') ? document.querySelector('#name').value : ''").catch(() => ''), new Promise((r) => setTimeout(r, 2000, ''))])); }
+  assert.equal(back, 'Smoke Test');
+  app.process().kill('SIGKILL'); await wait(2000); // cut off, as in a real crash
+
+  const again = await launch(); assert.equal(await again.page.locator('#name').inputValue(), 'Smoke Test'); // work survives
+  const zipPath = join(local, 'report.zip');
+  await again.app.evaluate(({ dialog, shell }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); shell.showItemInFolder = () => undefined; }, zipPath);
+  await again.page.getByText('The app closed by itself last time').waitFor(); await again.page.screenshot({ path: 'smoke-report.png' });
+  await again.page.getByRole('button', { name: 'Save problem report' }).click(); await again.page.getByText('Report saved').waitFor({ timeout: 30_000 });
+  const files = unzipSync(readFileSync(zipPath)), log = strFromU8(files['app.log']); console.log(Object.keys(files).map((f) => `${f} ${files[f].length}`).join(', '));
+  console.log(log.split('\n').slice(-12).join('\n')); console.log(strFromU8(files['windows-events.txt']).slice(0, 1500));
+  assert.match(log, /page-gone/); assert.match(log, /"diedLastTime":true/); assert.ok(files['system.json']); assert.ok(!log.includes(homedir()));
+  if (process.platform === 'win32') assert.doesNotMatch(strFromU8(files['windows-events.txt']), /Could not read/);
+  await again.app.close();
+  const clean = await launch(); await wait(1000); assert.equal(await clean.page.getByText('The app closed by itself last time').count(), 0); await clean.app.close();
 }
 
 async function updateTest() {

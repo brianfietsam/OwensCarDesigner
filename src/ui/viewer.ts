@@ -83,6 +83,9 @@ export class Viewer {
     this.ctl.addEventListener('change', () => { this.dirty = true; });
     new ResizeObserver(() => this.resize()).observe(host);
     this.resize();
+    // A graphics driver can restart at any time. three.js reloads the car by itself, but not the reflections, which were drawn on the card.
+    this.renderer.domElement.addEventListener('webglcontextlost', () => console.warn('Graphics context lost'));
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => { console.warn('Graphics context restored'); this.scene.environment = studio(this.renderer); this.dirty = true; });
     const tick = () => { requestAnimationFrame(tick); this.frame(); };
     tick();
   }
