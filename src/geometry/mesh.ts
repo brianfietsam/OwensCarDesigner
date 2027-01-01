@@ -1,7 +1,7 @@
 /** Small mesh toolkit. Everything is in BeamNG's vehicle frame: +x left, +y back, +z up, right-handed. */
 export type V3 = [number, number, number];
 export type Mat =
-  | 'paint' | 'roof' | 'accent' | 'glass' | 'trim' | 'black' | 'under' | 'interior' | 'seat' | 'headlight' | 'taillight' | 'signal'
+  | 'paint' | 'roof' | 'accent' | 'glass' | 'trim' | 'black' | 'under' | 'interior' | 'seat' | 'headlight' | 'taillight' | 'signal' | 'beacon'
   | 'plate' | 'exhaust' | 'tire' | 'rim' | 'disc' | 'caliper';
 
 export const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];

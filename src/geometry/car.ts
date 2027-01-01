@@ -239,7 +239,7 @@ class Detailer {
 
 function front(s: CarSpec, d: Detailer): void {
   const sh = d.shape, w = sh.hw(0) * 0.94, z0 = sh.zb(0), z1 = sh.zs(0), h = z1 - z0, Z = (t: number) => z0 + h * t;
-  const lz = s.body === 'offroad' ? 0.72 : 0.77;
+  const lz = sh.p.kind === 'offroad' ? 0.72 : 0.77;
   // headlights
   if (s.lights === 'round') {
     const r = Math.min(0.105, h * 0.2), cx = w - r - 0.07;
@@ -276,7 +276,7 @@ function front(s: CarSpec, d: Detailer): void {
   d.patch('front', 'black', d.quadMap([[w * 0.66, Z(0.12)], [w * 0.93, Z(0.14)], [w * 0.93, Z(0.4)], [w * 0.74, Z(0.34)]]), 6, 3, 0.004, { jump: 0.4 });
   d.patch('front', 'signal', d.quadMap([[w * 0.78, Z(0.43)], [w * 0.95, Z(0.45)], [w * 0.95, Z(0.49)], [w * 0.78, Z(0.46)]]), 5, 1, 0.005, { jump: 0.4 });
   // splitter lip, or a proper bumper on trucks
-  const tall = s.body === 'pickup' || s.body === 'offroad' || s.body === 'muscle' || s.body === 'van';
+  const tall = ['pickup', 'offroad', 'van'].includes(sh.p.kind) || sh.p.group === 'Classic';
   if (tall) d.patch('front', s.trimFinish === 'body' ? 'paint' : 'trim', (u, v) => [u * w * 0.985, Z(lerp(0.3, 0.47, v))], 16, 6, (_u, v) => 0.012 + 0.05 * Math.sin(Math.PI * clamp(v, 0.02, 0.98)) ** 0.5, { jump: 0.4, straight: true });
   else d.patch('front', s.trimFinish === 'body' ? 'paint' : 'black', (u, v) => [u * w * 0.96, Z(lerp(0.015, 0.07, v))], 16, 3, (_u, v) => 0.005 + 0.045 * (1 - v), { jump: 0.4, straight: true });
 }
@@ -314,16 +314,26 @@ function flanks(s: CarSpec, d: Detailer, g: Soup): void {
   const sideY = (f: number) => lerp(cab.fb + 0.33, cab.rb - 0.23, f);
   const doors: [number, number][] = [];
   const pil = p.cab.pillars;
-  if (['sedan', 'suv', 'pickup', 'offroad', 'wagon'].includes(p.id) && pil.length) {
-    const m = p.id === 'pickup' ? lerp(f0, cab.rb - 0.05, 0.5) : sideY(pil[0]);
-    doors.push([f0, m], [m + 0.008, p.id === 'pickup' ? cab.rb - 0.06 : Math.max(m + 0.7, Math.min(rEnd + 0.28, cab.rb - 0.1))]);
-  } else doors.push([f0, Math.min(p.id === 'van' ? f0 + 1.0 : rEnd, f0 + 1.35)]);
-  if (p.id === 'van') doors.push([doors[0][1] + 0.02, doors[0][1] + 1.05]);
+  const cabEnd = cab.rb - 0.05;
+  if (p.id === 'bus') doors.push([0.5, Math.min(1.45, yF - archR - 0.05)], [yF + archR + 1.1, yF + archR + 2.4]);
+  else if (p.doors === 4 && pil.length) {
+    const m = p.bed ? lerp(f0, cabEnd, 0.5) : sideY(pil[0]);
+    doors.push([f0, m]);
+    if (p.id === 'limo') doors.push([rEnd - 1.0, rEnd - 0.02]);
+    else doors.push([m + 0.008, p.bed ? cabEnd - 0.01 : Math.max(m + 0.7, Math.min(rEnd + 0.28, cab.rb - 0.1))]);
+  } else doors.push([f0, Math.min(p.kind === 'van' ? f0 + 1.0 : rEnd, f0 + 1.35, p.cab.open ? sh.tub.y1 : cabEnd)]);
+  if (p.kind === 'van' && p.doors === 2 && !p.box && !p.bed && p.id !== 'bus' && doors[0][1] + 1.05 < rEnd) doors.push([doors[0][1] + 0.02, doors[0][1] + 1.05]);
+  if (s.stripes === 'doors') for (const [a, b] of doors) d.patch('side', 'accent', (u, v) => { const y = lerp(a + 0.006, b - 0.006, u); const lo = Math.abs(y - yR) < archR + 0.06 ? sh.archZ + archR + 0.07 : zLow; return [y, lerp(lo, zTop(y) - 0.01, v)]; }, 24, 20, 0.0025);
+  if (s.stripes === 'checker') {
+    const c = 0.085, y0 = yF + archR + 0.06, n = Math.floor((sh.L - y0 - 0.3) / c);
+    for (let i = 0; i < n; i++) for (const r of [0, 1]) if ((i + r) % 2) d.patch('side', 'accent', (u, v) => { const y = y0 + (i + u) * c; return [y, zTop(y) - 0.24 + (r + v) * c]; }, 1, 1, 0.003);
+  }
   for (const [a, b] of doors) {
-    const end = b > yR - archR; // the rear door edge has to step around the wheel
+    const end = b > yR - archR && a < yR - archR; // the rear door edge has to step around the wheel
     const low: [number, number] = end ? [yR - archR - 0.05, zLow] : [b, zLow];
     const step: [number, number][] = end ? [low, [yR - archR - 0.04, sh.archZ + 0.02], [b - 0.02, Math.min(zTop(b) - 0.08, sh.archZ + archR + 0.04)]] : [low];
     d.seam('side', [[a, zTop(a)], [a + 0.01, zLow], ...step, [b, zTop(b)]]);
+    if (b - a < 0.3) continue;
     const hy = b - 0.2, hz = zTop(hy) - 0.1;
     d.patch('side', s.trimFinish === 'body' ? 'paint' : 'trim', d.quadMap([[hy - 0.1, hz], [hy + 0.09, hz], [hy + 0.09, hz + 0.022], [hy - 0.1, hz + 0.022]]), 6, 4, (u, v) => 0.004 + 0.028 * Math.sin(Math.PI * u) ** 0.4 * Math.sin(Math.PI * v) ** 0.5);
   }
@@ -350,7 +360,7 @@ function deck(s: CarSpec, d: Detailer, g: Soup): void {
   // hood and trunk shut lines
   const hx = (y: number) => sh.hw(y) * 0.94 - 0.1, y0 = Math.min(0.3, hoodEnd * 0.3);
   if (hoodEnd > 0.7) d.seam('top', [[0.001, y0], [hx(y0) * 0.55, y0 + 0.02], [hx(y0) - 0.04, y0 + 0.11], [hx(hoodEnd * 0.6), hoodEnd * 0.6], [hx(hoodEnd) - 0.02, hoodEnd + 0.14]]);
-  if (!p.bed && L - cab.rb > 0.28) d.seam('top', [[hx(cab.rb) - 0.03, cab.rb - 0.1], [hx(L - 0.25) - 0.03, L - 0.2]]);
+  if (!p.bed && !p.box && L - cab.rb > 0.28) d.seam('top', [[hx(cab.rb) - 0.03, cab.rb - 0.1], [hx(L - 0.25) - 0.03, L - 0.2]]);
   const strip = (x0: number, x1: number, mirror: boolean) => d.patch('top', 'accent', (u, v) => [lerp(x0, x1, v), lerp(0.02, L - 0.02, u)], 120, 2, 0.003, { mirror, skipGlass: true, jump: 0.1 });
   if (s.stripes === 'dual') strip(0.06, 0.25, true);
   if (s.stripes === 'single') strip(-0.24, 0.24, false);
@@ -361,8 +371,10 @@ function deck(s: CarSpec, d: Detailer, g: Soup): void {
     const fl = (x0: number, x1: number, mirror: boolean) => d.patch(dir, 'accent', (u, v) => [lerp(x0, x1, u), lerp(a - 0.06, b, v)], 3, 6, 0.0025, { mirror, jump: 0.3 });
     if (s.stripes === 'dual') fl(0.06, 0.25, true); else if (s.stripes === 'single') fl(-0.24, 0.24, false); else if (s.stripes === 'offset') fl(0.18, 0.42, false);
   }
+  const roomy = hoodEnd > 0.75;
+  if (s.stripes === 'hood' && roomy) d.patch('top', 'accent', (u, v) => { const y = lerp(y0 + 0.02, hoodEnd + 0.16, v); return [u * (hx(y) - 0.03 - 0.1 * (1 - smooth(0, 0.25, v))), y]; }, 14, 24, 0.0012, { skipGlass: true });
   const hm = hoodEnd * 0.62, hl = Math.min(0.62, hoodEnd * 0.5), hoodMat: Mat = s.stripes === 'single' || s.stripes === 'dual' ? 'accent' : 'paint';
-  if (s.hood === 'scoop') {
+  if (s.hood === 'scoop' && roomy) {
     const sw = 0.25, sy = hm - hl / 2, H = 0.085;
     d.patch('top', hoodMat === 'accent' ? 'paint' : hoodMat, (u, v) => [u * sw, sy + v * hl], 8, 12, (u, v) => 0.002 + H * (1 - u ** 6) * (1 - v) ** 0.8);
     for (let i = 0; i < 8; i++) {
@@ -370,13 +382,13 @@ function deck(s: CarSpec, d: Detailer, g: Soup): void {
       if (a && b) { const t = (k: number) => 0.002 + H * (1 - (k / 8) ** 6); g.quad('black', [b.p[0], sy, b.p[2]], [a.p[0], sy, a.p[2]], [a.p[0], sy, a.p[2] + t(i)], [b.p[0], sy, b.p[2] + t(i + 1)], true); }
     }
   }
-  if (s.hood === 'bulge') d.patch('top', 'paint', (u, v) => [u * 0.34, lerp(y0 + 0.08, hoodEnd + 0.05, v)], 10, 14, (u, v) => 0.001 + 0.045 * (1 - smooth(0.5, 1, u)) * smooth(0, 0.3, v));
-  if (s.hood === 'vents') for (let i = 0; i < 4; i++) { const y = hm - 0.05 + i * 0.065; d.patch('top', 'black', d.quadMap([[0.3, y], [0.5, y + 0.03], [0.5, y + 0.065], [0.3, y + 0.035]]), 5, 2, (_u, v) => 0.003 + 0.008 * v); }
+  if (s.hood === 'bulge' && roomy) d.patch('top', 'paint', (u, v) => [u * 0.34, lerp(y0 + 0.08, hoodEnd + 0.05, v)], 10, 14, (u, v) => 0.001 + 0.045 * (1 - smooth(0.5, 1, u)) * smooth(0, 0.3, v));
+  if (s.hood === 'vents' && roomy) for (let i = 0; i < 4; i++) { const y = hm - 0.05 + i * 0.065; d.patch('top', 'black', d.quadMap([[0.3, y], [0.5, y + 0.03], [0.5, y + 0.065], [0.3, y + 0.035]]), 5, 2, (_u, v) => 0.003 + 0.008 * v); }
 
   const spoilMat: Mat = s.trimFinish === 'carbon' || s.trimFinish === 'black' ? 'black' : 'paint';
   const tailW = sh.hw(L - 0.1) * 0.94;
-  const wagonBack = L - cab.rt < 0.75;
-  const spoiler = s.spoiler === 'roof' && !wagonBack ? 'duck' : (s.spoiler === 'duck' || s.spoiler === 'lip') && wagonBack ? 'roof' : s.spoiler;
+  const wagonBack = !p.cab.open && L - cab.rt < 0.75;
+  const spoiler = p.box || (p.bed && s.spoiler !== 'wing') ? 'none' : s.spoiler === 'roof' && !wagonBack ? 'duck' : (s.spoiler === 'duck' || s.spoiler === 'lip') && wagonBack ? 'roof' : s.spoiler;
   if (spoiler === 'lip' || spoiler === 'duck') {
     const H = spoiler === 'lip' ? 0.03 : 0.085, D = spoiler === 'lip' ? 0.12 : 0.24;
     d.patch('top', 'paint', (u, v) => [u * (tailW - 0.05), L - 0.09 - p.sweepR * u ** 2.4 * 0.9 - D * (1 - v)], 14, 8, (u, v) => 0.002 + H * v ** 1.6 * (1 - u ** 8), { jump: 0.3, straight: true });
@@ -411,14 +423,69 @@ function deck(s: CarSpec, d: Detailer, g: Soup): void {
   }
 }
 
+/** Load box, built before the detailing pass so stripes and windows can be laid on it. */
+function loadBox(s: CarSpec, sh: Shape, g: Soup): void {
+  const b = sh.p.box;
+  if (!b) return;
+  const y0 = sh.fy(b.f0), y1 = sh.fy(b.f1), z0 = sh.zs((y0 + y1) / 2) - 0.03, w = (sh.W / 2) * 0.97, c = 0.06, m: Mat = s.twoTone ? 'roof' : 'paint';
+  const ring = (y: number, k: number): V3[] => [[w - k, y, z0], [w - k, y, b.z - c - k], [w - c - k, y, b.z - k], [0, y, b.z - k]];
+  const R = [ring(y0, 0.04), ring(y0 + 0.05, 0), ring(y1 - 0.05, 0), ring(y1, 0.04)];
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) g.quad(m, R[i][j], R[i + 1][j], R[i + 1][j + 1], R[i][j + 1], true);
+  for (const [r, back] of [[R[0], false], [R[3], true]] as const) for (let j = 0; j < 2; j++) { const a: V3 = [0, r[j][1], r[j][2]], e: V3 = [0, r[j + 1][1], r[j + 1][2]]; if (back) g.quad(m, r[j], a, e, r[j + 1], true); else g.quad(m, a, r[j], r[j + 1], e, true); }
+}
+function boxDetails(s: CarSpec, d: Detailer): void {
+  const sh = d.shape, b = sh.p.box;
+  if (!b) return;
+  const y0 = sh.fy(b.f0), y1 = sh.fy(b.f1), z0 = sh.zs((y0 + y1) / 2), mid = (z0 + b.z) / 2, w = (sh.W / 2) * 0.97;
+  d.seam('rear', [[0.002, z0 + 0.08], [0.002, b.z - 0.12]], 0.01); d.seam('rear', [[0.002, z0 + 0.08], [w - 0.12, z0 + 0.08], [w - 0.12, b.z - 0.12], [0.002, b.z - 0.12]], 0.01);
+  if (b.windows) for (const [a, e] of [[0.16, 0.42], [0.66, 0.9]]) {
+    const q = (k: number): [number, number][] => [[lerp(y0, y1, a) - k, mid - 0.1 - k], [lerp(y0, y1, e) + k, mid - 0.1 - k], [lerp(y0, y1, e) + k, mid + 0.42 + k], [lerp(y0, y1, a) - k, mid + 0.42 + k]];
+    d.patch('side', 'black', d.quadMap(q(0.03)), 4, 3, 0.004); d.patch('side', 'glass', d.quadMap(q(0)), 4, 3, 0.009);
+  }
+  if (b.windows) d.seam('side', [[lerp(y0, y1, 0.46), z0 + 0.03], [lerp(y0, y1, 0.46), b.z - 0.22], [lerp(y0, y1, 0.6), b.z - 0.22], [lerp(y0, y1, 0.6), z0 + 0.03]], 0.01);
+  if (s.stripes === 'side' || s.stripes === 'checker') d.patch('side', 'accent', (u, v) => [lerp(y0 + 0.06, y1 - 0.06, u), z0 + lerp(0.12, 0.24, v)], 20, 1, 0.003);
+  if (s.topper === 'rescue' && !b.windows && !s.twoTone) { // rescue cross
+    const c = (y0 + y1) / 2, k = 0.14, a = 0.42;
+    d.patch('side', 'accent', (u, v) => [c + lerp(-a, a, u), mid + 0.1 + lerp(-k, k, v)], 4, 1, 0.004); d.patch('side', 'accent', (u, v) => [c + lerp(-k, k, u), mid + 0.1 + lerp(-a, a, v)], 1, 4, 0.0045);
+  }
+}
+
+function topper(s: CarSpec, sh: Shape, g: Soup): void {
+  const { cab, p } = sh;
+  if (p.cab.open && !p.cage) return;
+  const y = p.cage ? cab.ft + 0.05 : lerp(cab.ft, cab.rt, p.rows > 2 ? 0.12 : 0.4), z = cab.zF + (p.cage ? 0.11 : 0.008), w = Math.min(0.56, sh.hw(y) * 0.94 - 0.055 - p.cab.inset);
+  if (s.topper === 'police' || s.topper === 'rescue') {
+    g.box('black', [0, y, z + 0.012], [w * 2, 0.24, 0.026]);
+    for (const [side, m] of [[1, s.topper === 'police' ? 'beacon' : 'taillight'], [-1, 'taillight']] as [number, Mat][]) g.box(m, [side * w * 0.56, y, z + 0.06], [w * 0.84, 0.2, 0.07], { taper: 0.9 });
+    g.box('headlight', [0, y, z + 0.055], [w * 0.24, 0.19, 0.06], { taper: 0.9 });
+  }
+  if (s.topper === 'taxi') { g.box('black', [0, y, z + 0.012], [0.46, 0.17, 0.024]); g.box('headlight', [0, y, z + 0.085], [0.42, 0.13, 0.125], { taper: 0.9 }); g.box('black', [0, y, z + 0.08], [0.27, 0.145, 0.045]); }
+  if (s.topper === 'board') {
+    const L = 2.1, yc = lerp(cab.ft, cab.rt, 0.5), zb = Math.max(cab.zF, cab.zR) + 0.1, N = 20, prof = (t: number) => 0.27 * Math.sin(Math.PI * clamp(t, 0.001, 0.999)) ** 0.55, at = (t: number, k: number): V3 => [0.2 + prof(t) * k, yc + (t - 0.5) * L, zb + 0.1 * (1 - t) ** 4];
+    for (let i = 0; i < N; i++) for (const [a, e] of [[-1, -0.12], [-0.12, 0.12], [0.12, 1]]) {
+      const q = [at(i / N, a), at(i / N, e), at((i + 1) / N, e), at((i + 1) / N, a)], up = (v: V3): V3 => [v[0], v[1], v[2] + 0.045], m: Mat = Math.abs(a) < 0.2 && e < 0.2 ? 'accent' : 'plate';
+      g.quad(m, up(q[0]), up(q[1]), up(q[2]), up(q[3])); g.quad('plate', q[3], q[2], q[1], q[0]);
+      if (a === -1) g.quad('plate', q[3], q[0], up(q[0]), up(q[3])); if (e === 1) g.quad('plate', q[1], q[2], up(q[2]), up(q[1]));
+    }
+    for (const t of [-0.45, 0.45]) g.box('black', [0.2, yc + t, zb - 0.045], [0.5, 0.04, 0.09]);
+  }
+}
+
 function extras(s: CarSpec, d: Detailer, g: Soup): void {
   const sh = d.shape, { L, p } = sh;
+  if (p.cage) {
+    const { cab, tub } = sh, x = (y: number) => sh.hw(y) * 0.94 - 0.1, zt = cab.zF + 0.08, yb = cab.rt - 0.05, xi = (y: number) => x(y) - p.cab.inset * 0.8, z = (y: number) => sh.zs(y) - 0.05, r = 0.026;
+    g.tube('black', [[x(tub.y0), tub.y0, z(tub.y0)], [xi(cab.ft), cab.ft + 0.1, zt], [xi(yb), yb, zt], [x(yb), yb + 0.06, z(yb)]], r, 8, true);
+    g.tube('black', [[xi(yb), yb, zt], [x(cab.rb + 0.1) - 0.02, Math.min(cab.rb + 0.28, L - 0.15), z(cab.rb)]], r * 0.85, 8, true);
+    for (const y of [cab.ft + 0.1, yb]) g.tube('black', [[-xi(y), y, zt], [xi(y), y, zt]], r, 8);
+    g.tube('black', [[-xi(yb), yb, zt], [x(yb), yb + 0.06, z(yb)]], r * 0.75, 8);
+  }
   if (s.bullbar) {
     const z = (t: number) => lerp(sh.zb(0), sh.zs(0), t), y = Math.min(0, sh.warp([0, 0, sh.zb(0)])[1]) - 0.085, x = 0.42;
     g.tube('black', [[-x, y + 0.1, z(0.2)], [-x, y, z(0.34)], [-x * 0.9, y, z(0.98)], [x * 0.9, y, z(0.98)], [x, y, z(0.34)], [x, y + 0.1, z(0.2)]], 0.026, 10);
     for (const t of [0.45, 0.7]) g.tube('black', [[-x * 0.97, y, z(t)], [x * 0.97, y, z(t)]], 0.018, 8);
   }
-  if (s.spare && !p.bed && L - sh.cab.rb < 0.5) {
+  if (s.spare && !p.bed && !p.box && L - sh.cab.rb < 0.5) {
     const c: V3 = [0, 0, 0], w = buildWheel(s, c, sh.R * 0.96, sh.tw * 0.85, 1, 0.6);
     const zc = lerp(sh.sill, sh.zs(L), 0.86), yc = L + sh.tw * 0.45;
     for (const soup of [w.tire, w.rim]) for (const [m, t] of soup.tris) for (let i = 0; i < t.length; i += 9) {
@@ -447,14 +514,14 @@ function cockpit(sh: Shape, g: Soup): void {
   g.box('black', [w * 0.45, tub.y0 + 0.24, belt + 0.03], [0.34, 0.14, 0.07], { taper: 0.8 });
   const sx = clamp(w * 0.5, 0.28, 0.42), seatZ = Math.min(tub.z + 0.17, belt - 0.42), roofAt = (y: number) => (y < cab.rt ? cab.zR : lerp(cab.zR, belt, clamp((y - cab.rt) / (cab.rb - cab.rt), 0, 1)));
   const roomy = tub.y1 - tub.y0;
-  const rows = p.rows === 2 && roomy > 1.75 ? [0.95, roomy - 0.34] : [Math.min(0.95, roomy - 0.25)];
+  const rows = p.rows === 2 && roomy > 1.75 ? [0.95, roomy - 0.34] : p.rows > 2 ? Array.from({ length: p.rows }, (_, i) => lerp(0.95, roomy - 0.34, i / (p.rows - 1))) : [Math.min(0.95, roomy - 0.25)];
   rows.forEach((o, r) => {
     const y = tub.y0 + o, headZ = Math.min((p.cab.open ? belt + 0.3 : roofAt(y + 0.25)) - 0.2, seatZ + 0.62);
     const seat = (x: number, wd: number, mirror: boolean) => {
       g.box('seat', [x, y - 0.22, seatZ], [wd, 0.5, 0.15], { mirror, taper: 0.92, rotX: -0.08 });
       g.box('seat', [x, y + 0.08, (seatZ + headZ) / 2], [wd, 0.13, headZ - seatZ], { mirror, taper: 0.85, rotX: -0.2 });
       g.box('seat', [x, y + 0.15, headZ + 0.05], [0.24, 0.08, 0.14], { mirror, taper: 0.8, rotX: -0.12 });
-      if (p.id !== 'van') g.box('accent', [x, y + 0.008, (seatZ + headZ) / 2 + 0.01], [0.05, 0.13, (headZ - seatZ) * 0.9], { mirror, rotX: -0.2 });
+      if (p.kind !== 'van') g.box('accent', [x, y + 0.008, (seatZ + headZ) / 2 + 0.01], [0.05, 0.13, (headZ - seatZ) * 0.9], { mirror, rotX: -0.2 });
     };
     if (r === 0) seat(sx, 0.46, true); else seat(sx, 0.52, true);
   });
@@ -486,8 +553,9 @@ export function buildCar(s: CarSpec, detail = 1): CarModel {
   const sh = shapeOf(s), body = new Soup();
   lowerBody(s, sh, body);
   cabin(s, sh, body);
+  loadBox(s, sh, body);
   const d = new Detailer(body, new Projector(body), sh);
-  front(s, d); rear(s, d); flanks(s, d, body); deck(s, d, body); extras(s, d, body); cockpit(sh, body);
+  front(s, d); rear(s, d); flanks(s, d, body); deck(s, d, body); extras(s, d, body); boxDetails(s, d); topper(s, sh, body); cockpit(sh, body);
   for (const t of body.tris.values()) for (let i = 0; i < t.length; i += 3) { t[i + 1] -= sh.y0; t[i + 2] += sh.lift; }
   const x = sh.track / 2;
   const wheels = {

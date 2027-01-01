@@ -2,7 +2,7 @@
 
 Design a car in 3D, then drive it in BeamNG.drive.
 
-Pick one of 12 body styles, change its size, paint, trim, wheels, engine and suspension, and press **Send to BeamNG**. You get a zip that BeamNG.drive loads as a new vehicle.
+Pick one of 54 body styles and over 600 ready-made versions, change its size, paint, trim, wheels, engine and suspension, and press **Send to BeamNG**. You get a zip that BeamNG.drive loads as a new vehicle.
 
 ## Install an exported car
 

@@ -4,8 +4,9 @@ import { exportZip } from './beamng/export';
 import { shapeOf } from './geometry/shape';
 import * as O from './model/options';
 import { axleRatio, performance as perf, tireRadius } from './model/perf';
-import { PRESETS } from './model/presets';
-import { changeBody, decode, encode, fromPreset, LIMITS, randomSpec, reconcile, sanitize, type CarSpec } from './model/spec';
+import { GROUPS, PRESETS, presetById, type Group } from './model/presets';
+import { decode, encode, fromPreset, LIMITS, reconcile, sanitize, type CarSpec } from './model/spec';
+import { changeBody, changeVariant, surprise, variantsOf } from './model/variants';
 import { chips, el, group, options, slider, swatches, toggle } from './ui/controls';
 import { ICON } from './ui/icons';
 import { silhouette } from './ui/silhouette';
@@ -91,17 +92,24 @@ type Tab = 'body' | 'paint' | 'trim' | 'wheels' | 'engine' | 'handling';
 const TABS: [Tab, string, View][] = [['body', 'Body', 'hero'], ['paint', 'Paint', 'hero'], ['trim', 'Trim', 'front'], ['wheels', 'Wheels', 'wheel'], ['engine', 'Engine', 'rear'], ['handling', 'Handling', 'side']];
 let tab: Tab = 'body';
 const pct = (v: number) => `${Math.round(v * 100)}%`, cm = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(Math.round(v * 100))} cm`;
+let shelf: Group | null = null; // which shelf of bodies is open; follows the car until someone picks another
 const PANELS: Record<Tab, () => Node[]> = {
   body() {
-    const grid = el('div', { cls: 'bodies' }); grid.setAttribute('role', 'radiogroup'); grid.setAttribute('aria-label', 'Body style');
-    for (const p of PRESETS) {
+    const now = presetById(spec.body), open = shelf ?? now.group, grid = el('div', { cls: 'bodies' });
+    const swap = (next: CarSpec) => { spec = next; apply(true); settle(); const y = $('panel').scrollTop; drawAll(); $('panel').scrollTop = y; };
+    grid.setAttribute('role', 'radiogroup'); grid.setAttribute('aria-label', 'Body style');
+    for (const p of PRESETS.filter((q) => q.group === open)) {
       const b = el('button', { type: 'button', innerHTML: silhouette(p) }, el('b', { textContent: p.name }), el('span', { textContent: p.blurb }));
       b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(p.id === spec.body));
-      b.onclick = () => { spec = changeBody(spec, p.id); apply(true); settle(); const y = $('panel').scrollTop; drawAll(); $('panel').scrollTop = y; };
+      b.onclick = () => swap(changeBody(spec, p.id));
       grid.append(b);
     }
-    const sh = shapeOf(fromPreset(PRESETS.find((p) => p.id === spec.body)!)), m = (base: number) => (v: number) => `${(base * v).toFixed(2)} m`;
-    return [group('Body style', grid), group('Proportions',
+    const shelves = chips('Kind of vehicle', GROUPS.map((g) => ({ id: g, name: g })), open, (g) => { shelf = g as Group; const y = $('panel').scrollTop; drawPanel(); $('panel').scrollTop = y; });
+    shelves.classList.add('small');
+    const versions = chips(`${now.name} version`, variantsOf(now.id).map((v) => ({ id: v.id, name: v.label })), spec.variant, (id) => swap(changeVariant(spec, id)));
+    versions.classList.add('small');
+    const sh = shapeOf(fromPreset(now)), m = (base: number) => (v: number) => `${(base * v).toFixed(2)} m`;
+    return [group(`${now.name} versions`, versions), group('All bodies', shelves, grid), group('Proportions',
       slider('Length', LIMITS.length, spec.length, m(sh.L), (length) => change({ length })), slider('Width', LIMITS.width, spec.width, m(sh.W), (width) => change({ width })),
       slider('Roof height', LIMITS.height, spec.height, (v) => `${(sh.sill + (sh.H - sh.sill) * v).toFixed(2)} m`, (height) => change({ height })), slider('Wheelbase', LIMITS.wheelbase, spec.wheelbase, pct, (wheelbase) => change({ wheelbase })))];
   },
@@ -119,7 +127,7 @@ const PANELS: Record<Tab, () => Node[]> = {
     const tog = (label: string, k: keyof CarSpec) => toggle(label, !!spec[k], (v) => change({ [k]: v }));
     return [
       pick('Trim finish', 'trimFinish', O.TRIM_FINISHES), pick('Grille', 'grille', O.GRILLES), pick('Headlights', 'lights', O.LIGHTS), pick('Taillights', 'tail', O.TAILS),
-      pick('Spoiler', 'spoiler', O.SPOILERS), pick('Hood', 'hood', O.HOODS), ...(spec.engine.startsWith('ev') ? [] : [pick('Exhaust', 'exhaust', O.EXHAUSTS)]),
+      pick('Spoiler', 'spoiler', O.SPOILERS), pick('Hood', 'hood', O.HOODS), pick('On the roof', 'topper', O.TOPPERS), ...(spec.engine.startsWith('ev') ? [] : [pick('Exhaust', 'exhaust', O.EXHAUSTS)]),
       group('Add-ons', el('div', { cls: 'switches' }, tog('Side skirts', 'skirts'), tog('Fender flares', 'flares'), tog('Roof rack', 'rack'), tog('Bull bar', 'bullbar'), tog('Roof light bar', 'lightbar'), tog('Rear spare wheel', 'spare'))),
     ];
   },
@@ -150,7 +158,11 @@ const PANELS: Record<Tab, () => Node[]> = {
     ];
   },
 };
-function drawPanel(): void { $('panel').replaceChildren(...PANELS[tab]()); }
+function drawPanel(): void {
+  $('panel').replaceChildren(...PANELS[tab]());
+  // On phones these rows scroll sideways; keep the chosen chip in sight.
+  for (const row of $('panel').querySelectorAll<HTMLElement>('.chips.small')) { const on = row.querySelector<HTMLElement>('[aria-checked=true]'); if (on) row.scrollLeft = on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2; }
+}
 function drawTabs(): void {
   $('tabs').replaceChildren(...TABS.map(([id, name, view]) => {
     const b = el('button', { type: 'button', innerHTML: ICON[id] }, name);
@@ -159,7 +171,7 @@ function drawTabs(): void {
     return b;
   }));
 }
-function drawAll(): void { nameBox.value = spec.name; drawTools(); drawSpecs(); drawTabs(); drawPanel(); }
+function drawAll(): void { shelf = null; nameBox.value = spec.name; drawTools(); drawSpecs(); drawTabs(); drawPanel(); }
 
 /* ---------- toast and dialogs ---------- */
 let toastTimer = 0;
@@ -242,7 +254,7 @@ function openGarage(): void {
 }
 
 $('go').append(
-  el('button', { cls: 'btn', type: 'button', innerHTML: ICON.dice, onclick: () => { replace(randomSpec()); viewer?.look('hero'); } }, 'Surprise me'),
+  el('button', { cls: 'btn', type: 'button', innerHTML: ICON.dice, onclick: () => { replace(surprise()); viewer?.look('hero'); } }, 'Surprise me'),
   el('button', { cls: 'btn go', type: 'button', innerHTML: ICON.send, onclick: openExport }, 'Send to BeamNG'),
 );
 addEventListener('keydown', (e) => {

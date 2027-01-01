@@ -67,7 +67,7 @@ export function buildMaterials(s: CarSpec, slug: string): Record<string, unknown
   flat('trim', ...(T[s.trimFinish] ?? T.black));
   flat('black', '#131416', 0, 0.55); flat('under', '#0b0b0c', 0, 0.95); flat('interior', '#1d1e21', 0, 0.85); flat('seat', '#2a2b2f', 0, 0.75);
   flat('tire', '#17181a', 0, 0.9); flat('rim', s.rimColor, 0.75, 0.3); flat('disc', '#9a9da1', 1, 0.35); flat('caliper', s.caliper, 0, 0.35, { clearCoatFactor: 1 });
-  flat('exhaust', '#d6d8da', 1, 0.15); flat('plate', '#e9ebe6', 0, 0.5); flat('signal', '#e98a1c', 0, 0.25);
+  flat('exhaust', '#d6d8da', 1, 0.15); flat('plate', '#e9ebe6', 0, 0.5); flat('signal', '#e98a1c', 0, 0.25); flat('beacon', '#1446ff', 0, 0.2, { emissiveFactor: [0.05, 0.15, 1], emissiveIntensityNits: 1500 });
   flat('headlight', '#e9eef2', 0.5, 0.12); flat('taillight', '#b00d14', 0, 0.16);
   flat('headlight_on', '#ffffff', 0, 0.2, { emissiveFactor: [1, 0.98, 0.94], emissiveIntensityNits: 15000 });
   flat('taillight_on', '#ff1420', 0, 0.2, { emissiveFactor: [1, 0.02, 0.03], emissiveIntensityNits: 4000 });

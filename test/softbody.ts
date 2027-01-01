@@ -38,7 +38,7 @@ export class Sim {
   dist(a: number, b: number): number { const x = this.x; return Math.hypot(x[a * 3] - x[b * 3], x[a * 3 + 1] - x[b * 3 + 1], x[a * 3 + 2] - x[b * 3 + 2]); }
   get mass(): number { return this.m.reduce((a, b) => a + b, 0); }
   run(seconds: number): void {
-    const { x, v, m, beams } = this, f = new Float64Array(x.length);
+    const { x, v, m, beams } = this, f = new Float64Array(x.length), heavy = Math.max(1, this.mass / 1400); // heavy vehicles run stiffer, higher-pressure tires
     for (let s = 0, N = Math.round(seconds / DT); s < N; s++) {
       this.input += Math.max(-2 * DT, Math.min(2 * DT, this.steer - this.input)); // same rate limit as the exported hydros
       for (let i = 0; i < m.length; i++) { f[i * 3] = f[i * 3 + 1] = 0; f[i * 3 + 2] = -9.81 * m[i]; }
@@ -52,7 +52,7 @@ export class Sim {
       }
       if (this.ground) for (const w of this.wheels) for (const n of [w.o, w.i]) {
         const i = n * 3, pen = w.R - x[i + 2];
-        if (pen > 0) { const N2 = Math.max(0, 125000 * pen - 300 * v[i + 2]); f[i + 2] += N2; f[i] -= 400 * v[i]; f[i + 1] -= 400 * v[i + 1]; }
+        if (pen > 0) { const N2 = Math.max(0, (125000 * pen - 300 * v[i + 2]) * heavy); f[i + 2] += N2; f[i] -= 400 * heavy * v[i]; f[i + 1] -= 400 * heavy * v[i + 1]; }
       }
       for (let i = 0; i < m.length; i++) for (let k = 0; k < 3; k++) { const j = i * 3 + k; v[j] += (f[j] / m[i]) * DT; x[j] += v[j] * DT; }
     }
