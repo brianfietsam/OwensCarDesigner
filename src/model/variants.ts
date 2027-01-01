@@ -1,5 +1,5 @@
 import { COLORS } from './options';
-import { PRESETS, presetById, type BodyPreset, type Group } from './presets';
+import { BODIES, PRESETS, presetById, TRAILERS, type BodyPreset, type Group } from './presets';
 import { fromPreset, randomSpec, reconcile, type CarSpec } from './spec';
 
 /** Ready-made versions of a body style. Each is only a set of changes, so everything stays editable afterwards. */
@@ -47,7 +47,7 @@ const V: Variant[] = [
   { id: 'racer', label: 'Race livery', name: after('Racer'), make: () => ({ paint: gloss('#4fb0e8'), accent: gloss('#f05a14'), stripes: 'dual', tune: 1.2, tire: 'slick', rimColor: '#0c0d0e' }) },
   { id: 'checkers', label: 'Checkers', name: before('Checkered'), make: () => ({ paint: gloss('#c8102e'), accent: gloss('#f2f3f2'), stripes: 'checker', twoTone: true, roof: gloss('#f2f3f2'), rimColor: '#f2f3f2' }) },
   { id: 'army', label: 'Army', name: before('Army'), make: () => ({ paint: matte('#4b5135'), accent: matte('#2c3020'), trimFinish: 'black', rim: 'steel', rimColor: '#4b5135', tire: 'mud', bullbar: true, drive: 'awd', ride: 0.06, flares: true }) },
-  { id: 'tow', label: 'Tow rig', name: after('Tow Rig'), make: () => ({ engine: 'd67', topper: 'rescue', paint: gloss('#f05a14'), accent: gloss('#0c0d0e'), stripes: 'doors', bullbar: true, lightbar: false, tire: 'allterrain', finalDrive: 4.4 }) },
+  { id: 'tow', label: 'Tow rig', name: after('Tow Rig'), make: () => ({ engine: 'd67', hitch: true, topper: 'rescue', paint: gloss('#f05a14'), accent: gloss('#0c0d0e'), stripes: 'doors', bullbar: true, lightbar: false, tire: 'allterrain', finalDrive: 4.4 }) },
   { id: 'baja', label: 'Baja', name: before('Baja'), make: (p) => ({ engine: fast(p), tire: 'mud', tireSize: 1.14, ride: 0.13, stiffness: 0.8, flares: true, lightbar: !p.cab.open, bullbar: true, stripes: 'side', paint: gloss('#f2f3f2'), accent: gloss('#c8102e'), rim: 'beadlock', drive: 'awd' }) },
   { id: 'flame', label: 'Hot hood', name: before('Blazing'), make: (p) => ({ paint: gloss('#0c0d0e'), accent: gloss('#f05a14'), stripes: 'hood', engine: fast(p), rimColor: '#f05a14', trimFinish: 'black' }) },
   { id: 'grave', label: 'Night crusher', name: () => 'Night Crusher', make: () => ({ paint: gloss('#111c3d'), accent: gloss('#8fd014'), stripes: 'side', rimColor: '#8fd014', twoTone: true, roof: gloss('#8fd014') }) },
@@ -60,6 +60,7 @@ const BY_GROUP: Record<Group, string[]> = {
   Trucks: ['standard', 'base', 'sport', 'trail', 'lifted', 'baja', 'lowrider', 'tow', 'sheriff', 'fire', 'army', 'electric'],
   'Off-road': ['standard', 'trail', 'lifted', 'safari', 'baja', 'army', 'stealth', 'flame', 'electric', 'checkers'],
   Work: ['standard', 'delivery', 'service', 'electric', 'sleeper', 'lowrider', 'trail', 'chrome'],
+  Trailers: ['standard', 'trail', 'lifted', 'army', 'vintage', 'chrome', 'stealth', 'checkers', 'racer', 'party', 'delivery', 'service'],
   Racing: ['standard', 'racer', 'checkers', 'flame', 'stealth', 'wide', 'drift', 'plaid'],
 };
 const EXTRA: Record<string, string[]> = {
@@ -74,27 +75,34 @@ export function variantsOf(body: string): Variant[] {
   const p = presetById(body), skip = new Set(SKIP[p.id]);
   return [...new Set([...BY_GROUP[p.group], ...(EXTRA[p.id] ?? [])])].filter((id) => !skip.has(id)).map((id) => byId.get(id)!);
 }
-export const VARIANT_COUNT = PRESETS.reduce((n, p) => n + variantsOf(p.id).length, 0);
+export const VARIANT_COUNT = BODIES.reduce((n, p) => n + variantsOf(p.id).length, 0);
 
 export function makeVariant(body: string, id: string): CarSpec {
   const p = presetById(body), v = variantsOf(body).find((q) => q.id === id) ?? V[0];
   return reconcile({ ...fromPreset(p), ...v.make(p), variant: v.id, name: v.name(p.name) });
 }
 
-const AUTO = new Set(PRESETS.flatMap((p) => V.map((v) => v.name(p.name))));
+const AUTO = new Set(BODIES.flatMap((p) => V.map((v) => v.name(p.name))));
 /** A name the person typed is theirs; one we made up follows the car. */
 const nameFor = (s: CarSpec, made: string) => (AUTO.has(s.name) ? made : s.name);
 
 /** Swap the body but keep the paint, which is the part people are attached to. A livery stays with its variant. */
 export function changeBody(s: CarSpec, id: string): CarSpec {
   const n = fromPreset(presetById(id)), old = byId.get(s.variant);
+  n.hitch = s.hitch; // people browsing for a tow car keep their hitch
   if (old?.livery) return { ...n, name: nameFor(s, n.name), crazy: s.crazy };
   return { ...n, crazy: s.crazy, name: nameFor(s, n.name), paint: s.paint, roof: s.roof, accent: s.accent, twoTone: s.twoTone, rimColor: s.rimColor, caliper: s.caliper, tint: s.tint };
 }
 /** A variant sets its own paint only when that is the point of it; otherwise yours stays. */
 export function changeVariant(s: CarSpec, id: string): CarSpec {
   const n = makeVariant(s.body, id), made = byId.get(id)?.make(presetById(s.body)) ?? {}, mine = byId.get(s.variant)?.make(presetById(s.body)) ?? {};
-  return { ...n, crazy: s.crazy, name: nameFor(s, n.name), paint: made.paint || mine.paint ? n.paint : s.paint };
+  return { ...n, crazy: s.crazy, hitch: n.hitch || (s.hitch && !mine.hitch), cargo: s.cargo, name: nameFor(s, n.name), paint: made.paint || mine.paint ? n.paint : s.paint };
+}
+
+/** A random trailer, for when the thing on screen is one. */
+export function surpriseTrailer(rnd: () => number = Math.random): CarSpec {
+  const any = <T>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)], p = any(TRAILERS), v = any(variantsOf(p.id)), s = makeVariant(p.id, v.id), cargo = p.trailer?.cargo ? rnd() < 0.7 : false;
+  return v.make(p).paint ? { ...s, cargo } : { ...s, cargo, paint: { ...s.paint, color: any(COLORS)[1] }, accent: { ...s.accent, color: any(COLORS)[1] } };
 }
 
 /** Half the time a complete ready-made car in a fresh color, half the time anything goes. */

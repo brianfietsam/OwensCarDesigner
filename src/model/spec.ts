@@ -16,6 +16,8 @@ export interface CarSpec {
   stripes: string;
   trimFinish: string; grille: string; lights: string; tail: string; spoiler: string; hood: string; exhaust: string; topper: string;
   skirts: boolean; flares: boolean; rack: boolean; bullbar: boolean; lightbar: boolean; spare: boolean;
+  /** A tow ball on a car. */ hitch: boolean;
+  /** On a trailer, whether it comes with its load. */ cargo: boolean;
   tint: number;
   rim: string; rimColor: string; rimSize: number; tireSize: number; tireWidth: number; tire: string; caliper: string;
   engine: string; tune: number; drive: 'fwd' | 'rwd' | 'awd'; gearbox: string; finalDrive: number;
@@ -41,7 +43,7 @@ export function fromPreset(p: BodyPreset): CarSpec {
     stripes: k.stripes ?? 'none',
     trimFinish: k.trimFinish ?? 'black', grille: k.grille ?? 'wide', lights: k.lights ?? 'angular', tail: k.tail ?? 'slim',
     spoiler: k.spoiler ?? 'none', hood: k.hood ?? 'plain', exhaust: 'dual', topper: 'none',
-    skirts: !!k.skirts, flares: !!k.flares, rack: !!k.rack, bullbar: !!k.bullbar, lightbar: !!k.lightbar, spare: !!k.spare,
+    skirts: !!k.skirts, flares: !!k.flares, rack: !!k.rack, bullbar: !!k.bullbar, lightbar: !!k.lightbar, spare: !!k.spare, hitch: false, cargo: !!p.trailer?.cargo?.on,
     tint: 0.45,
     rim: k.rim ?? 'five', rimColor: '#b4b8bc', rimSize: p.rim, tireSize: 1, tireWidth: 1, tire: k.tire ?? 'street', caliper: '#c8102e',
     engine: p.engine, tune: 1, drive: p.drive, gearbox: p.gearbox, finalDrive: +Math.min(6.6, Math.max(3.6, 3.6 * (p.R / 0.35) * (p.mass > 2800 ? 1.25 : 1))).toFixed(2),
@@ -72,7 +74,7 @@ export function sanitize(raw: unknown): CarSpec {
   pick('stripes', O.STRIPES); pick('trimFinish', O.TRIM_FINISHES); pick('grille', O.GRILLES); pick('lights', O.LIGHTS);
   pick('tail', O.TAILS); pick('spoiler', O.SPOILERS); pick('hood', O.HOODS); pick('exhaust', O.EXHAUSTS); pick('topper', O.TOPPERS);
   pick('rim', O.RIMS); pick('tire', O.TIRES); pick('engine', O.ENGINES); pick('drive', O.DRIVES); pick('gearbox', O.GEARBOXES); pick('brakes', O.BRAKES);
-  for (const k of ['twoTone', 'skirts', 'flares', 'rack', 'bullbar', 'lightbar', 'spare', 'abs']) if (typeof r[k] === 'boolean') out[k] = r[k];
+  for (const k of ['twoTone', 'skirts', 'flares', 'rack', 'bullbar', 'lightbar', 'spare', 'abs', 'hitch', 'cargo']) if (typeof r[k] === 'boolean') out[k] = r[k];
   for (const k of ['rimColor', 'caliper']) if (isHex(r[k])) out[k] = r[k];
   for (const k of ['paint', 'roof', 'accent']) {
     const p = r[k] as Paint | undefined;

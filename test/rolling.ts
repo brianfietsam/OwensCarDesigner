@@ -14,22 +14,26 @@ export class Roller {
   private a: Int32Array; private b: Int32Array; private L: Float64Array; private k: Float64Array; private c: Float64Array; private kx: Float64Array; private cx: Float64Array; private lo: Float64Array; private hi: Float64Array; private kl: Float64Array; private fac: Float64Array;
   private f: Float64Array; private driven: Set<string>;
 
-  constructor(part: Part) {
+  /** hitch ball and coupler, when towing */ private hook: [number, number] | null = null; private feet = 0;
+  private src: Int32Array; // what moves a hydro: 0 steering, 1 a trailer's jack
+
+  constructor(part: Part, trailer?: Part) {
     const pos: number[] = [], mass: number[] = [], B: number[][] = [];
     const node = (p: number[], w: number) => { pos.push(...p); mass.push(w); return mass.length - 1; };
-    for (const r of rows(part.nodes)) this.ids.set(String(r.cells[0]), node(r.cells.slice(1, 4) as number[], Number(r.props.nodeWeight) + (r.props.engineGroup === 'fuel' ? 19 : 0)));
-    const id = (q: unknown) => this.ids.get(String(q))!, len = (a: number, b: number) => Math.hypot(pos[a * 3] - pos[b * 3], pos[a * 3 + 1] - pos[b * 3 + 1], pos[a * 3 + 2] - pos[b * 3 + 2]);
+    const load = (part: Part, pre: string, off: number[]) => {
+    for (const r of rows(part.nodes)) this.ids.set(pre + String(r.cells[0]), node((r.cells.slice(1, 4) as number[]).map((v, k) => v + off[k]), Number(r.props.nodeWeight) + (r.props.engineGroup === 'fuel' ? 19 : 0)));
+    const id = (q: unknown) => this.ids.get(pre + String(q))!, len = (a: number, b: number) => Math.hypot(pos[a * 3] - pos[b * 3], pos[a * 3 + 1] - pos[b * 3 + 1], pos[a * 3 + 2] - pos[b * 3 + 2]);
     // a, b, rest, spring, damp, spring stretched, damp stretched (or rebounding), low stop, high stop, stop spring, steering factor
     for (const s of ['beams', 'hydros']) for (const r of rows(part[s])) {
       const a = id(r.cells[0]), b = id(r.cells[1]), l = len(a, b), q = (k: string, d = 0) => (r.props[k] === undefined ? d : Number(r.props[k])), bounded = r.props.beamType === '|BOUNDED';
-      B.push([a, b, l + q('precompressionRange'), q('beamSpring'), q('beamDamp'), q('beamSpring'), q('beamDampRebound', q('beamDamp')), bounded ? l - q('shortBoundRange') : 0, bounded ? l + q('longBoundRange') : 99, q('beamLimitSpring'), s === 'hydros' ? q('factor') : 0]);
+      B.push([a, b, l + q('precompressionRange'), q('beamSpring'), q('beamDamp'), q('beamSpring'), q('beamDampRebound', q('beamDamp')), bounded ? l - q('shortBoundRange') : 0, bounded ? l + q('longBoundRange') : 99, q('beamLimitSpring'), s === 'hydros' ? q('factor') : 0, r.props.inputSource === 'feet' ? 1 : 0]);
     }
     for (const r of rows(part.pressureWheels)) {
       const p = r.props, q = (k: string, d = 0) => (p[k] === undefined ? d : Number(p[k])), o = id(r.cells[3]), i = id(r.cells[4]), N = q('numRays'), R = q('radius'), hr = q('hubRadius');
       const at = (a: number, k: number) => pos[a * 3 + k], mid = [0, 1, 2].map((k) => (at(o, k) + at(i, k)) / 2), ax = [0, 1, 2].map((k) => (at(o, k) - at(i, k)) / len(o, i));
       const ring = (rad: number, width: number, w: number) => { const first = mass.length; for (let j = 0; j < N * 2; j++) { const t = (Math.PI * j) / N, side = j % 2 ? -1 : 1; node([mid[0] + ax[0] * side * width / 2, mid[1] + Math.sin(t) * rad, mid[2] + ax[2] * side * width / 2 + Math.cos(t) * rad], w); } return first; };
       const h = ring(hr, q('hubWidth'), q('hubNodeWeight')), t = ring(R, q('tireWidth'), q('nodeWeight')), M = N * 2, at2 = (f: number, j: number) => f + ((j + M) % M);
-      const link = (a: number, b: number, name: string, stretch = false) => { const s = q(`${name}BeamSpring`), c = q(`${name}BeamDamp`); B.push([a, b, len(a, b) * q(`${name}BeamPrecompression`, 1), s, c, stretch ? q(`${name}BeamSpringExpansion`, s) : s, stretch ? q(`${name}BeamDampExpansion`, c) : c, 0, 99, 0, 0]); };
+      const link = (a: number, b: number, name: string, stretch = false) => { const s = q(`${name}BeamSpring`), c = q(`${name}BeamDamp`); B.push([a, b, len(a, b) * q(`${name}BeamPrecompression`, 1), s, c, stretch ? q(`${name}BeamSpringExpansion`, s) : s, stretch ? q(`${name}BeamDampExpansion`, c) : c, 0, 99, 0, 0, 0]); };
       for (let j = 0; j < M; j++) { // even = outer side, odd = inner side
         link(at2(h, j), o, 'hubSide'); link(at2(h, j), i, 'hubSide');
         link(at2(h, j), at2(h, j + 1), 'hubTread'); link(at2(h, j), at2(h, j + 2), 'hubPeriphery');
@@ -38,12 +42,18 @@ export class Roller {
         link(at2(t, j), at2(t, j + 1), 'wheelTread'); link(at2(t, j), at2(t, j + 3), 'wheelTreadReinf');
         link(at2(t, j), at2(t, j + 2), 'wheelPeriphery'); link(at2(t, j), at2(t, j + 4), 'wheelPeripheryReinf');
       }
-      this.wheels.push({ name: String(r.cells[0]), o, i, rim: h, tire: t, rays: N, R, psi: q('pressurePSI'), mu: q('frictionCoef'), brake: 0 });
+      this.wheels.push({ name: pre + String(r.cells[0]), o, i, rim: h, tire: t, rays: N, R, psi: q('pressurePSI'), mu: q('frictionCoef'), brake: 0 });
+    }
+    };
+    load(part, '', [0, 0, 0]);
+    if (trailer) { // parked with the coupler right on the ball, and hooked up
+      const at = (p: Part, n: string) => rows(p.nodes).find((r) => r.cells[0] === n)!.cells.slice(1, 4) as number[], ball = at(part, 'tw'), tg = at(trailer, 'tg');
+      load(trailer, 't:', ball.map((v, k) => v - tg[k])); this.hook = [this.ids.get('tw')!, this.ids.get('t:tg')!];
     }
     this.n = mass.length; this.x = Float64Array.from(pos); this.v = new Float64Array(pos.length); this.m = Float64Array.from(mass); this.f = new Float64Array(pos.length); this.count = B.length;
     const col = (i: number) => Float64Array.from(B, (q) => q[i]);
     this.a = Int32Array.from(B, (q) => q[0] * 3); this.b = Int32Array.from(B, (q) => q[1] * 3);
-    [this.L, this.k, this.c, this.kx, this.cx, this.lo, this.hi, this.kl, this.fac] = [2, 3, 4, 5, 6, 7, 8, 9, 10].map(col);
+    [this.L, this.k, this.c, this.kx, this.cx, this.lo, this.hi, this.kl, this.fac] = [2, 3, 4, 5, 6, 7, 8, 9, 10].map(col); this.src = Int32Array.from(B, (q) => q[11]);
     this.driven = new Set(rows(part.powertrain).filter((r) => r.props.connectedWheel).map((r) => String(r.props.connectedWheel)));
   }
 
@@ -57,17 +67,19 @@ export class Roller {
   }
 
   run(seconds: number, each?: () => void): void {
-    const { x, v, m, f, a, b, L, k, c, kx, cx, lo, hi, kl, fac, count, n } = this;
+    const { x, v, m, f, a, b, L, k, c, kx, cx, lo, hi, kl, fac, src, count, n, hook } = this;
     for (let s = 0, S = Math.round(seconds / DT); s < S; s++) {
       this.input += Math.max(-2 * DT, Math.min(2 * DT, this.steer - this.input));
+      if (hook) this.feet = Math.min(1, this.feet + 0.8 * DT);
       for (let i = 0; i < n; i++) { f[i * 3] = f[i * 3 + 1] = 0; f[i * 3 + 2] = -G * m[i]; }
       for (let q = 0; q < count; q++) {
         const A = a[q], C = b[q], dx = x[A] - x[C], dy = x[A + 1] - x[C + 1], dz = x[A + 2] - x[C + 2], l = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        const rate = ((v[A] - v[C]) * dx + (v[A + 1] - v[C + 1]) * dy + (v[A + 2] - v[C + 2]) * dz) / l, d = (fac[q] ? L[q] * (1 + fac[q] * this.input) : L[q]) - l;
+        const rate = ((v[A] - v[C]) * dx + (v[A + 1] - v[C + 1]) * dy + (v[A + 2] - v[C + 2]) * dz) / l, d = (fac[q] ? L[q] * (1 + fac[q] * (src[q] ? this.feet : this.input)) : L[q]) - l;
         let F = (d < 0 ? kx[q] : k[q]) * d - (kl[q] ? (rate > 0 ? cx[q] : c[q]) : d < 0 ? cx[q] : c[q]) * rate;
         if (kl[q]) { if (l < lo[q]) F += kl[q] * (lo[q] - l); else if (l > hi[q]) F -= kl[q] * (l - hi[q]); }
         F /= l; f[A] += F * dx; f[A + 1] += F * dy; f[A + 2] += F * dz; f[C] -= F * dx; f[C + 1] -= F * dy; f[C + 2] -= F * dz;
       }
+      if (hook) for (let e = 0; e < 3; e++) { const A = hook[0] * 3 + e, C = hook[1] * 3 + e, F = 2e6 * (x[A] - x[C]) + 1200 * (v[A] - v[C]); f[A] -= F; f[C] += F; }
       for (const w of this.wheels) this.wheel(w);
       for (let i = 0; i < n; i++) { const q = DT / m[i], j = i * 3; for (let e = j; e < j + 3; e++) { v[e] += f[e] * q; x[e] += v[e] * DT; } }
       each?.();
@@ -100,10 +112,12 @@ export class Roller {
     }
   }
   /** Direction a wheel points, degrees, + is to the right, in the world. */
-  heading(name: string): number { const w = this.wheels.find((q) => q.name === name)!, x = this.x, s = name[1] === 'L' ? 1 : -1; return (Math.atan2(-s * (x[w.o * 3 + 1] - x[w.i * 3 + 1]), s * (x[w.o * 3] - x[w.i * 3])) * 180) / Math.PI; }
-  lean(name: string): number { const w = this.wheels.find((q) => q.name === name)!, x = this.x, s = name[1] === 'L' ? 1 : -1; return (Math.atan2(x[w.o * 3 + 2] - x[w.i * 3 + 2], s * (x[w.o * 3] - x[w.i * 3])) * 180) / Math.PI; }
+  heading(name: string): number { const w = this.wheels.find((q) => q.name === name)!, x = this.x, s = name.replace('t:', '')[1] === 'L' ? 1 : -1; return (Math.atan2(-s * (x[w.o * 3 + 1] - x[w.i * 3 + 1]), s * (x[w.o * 3] - x[w.i * 3])) * 180) / Math.PI; }
+  lean(name: string): number { const w = this.wheels.find((q) => q.name === name)!, x = this.x, s = name.replace('t:', '')[1] === 'L' ? 1 : -1; return (Math.atan2(x[w.o * 3 + 2] - x[w.i * 3 + 2], s * (x[w.o * 3] - x[w.i * 3])) * 180) / Math.PI; }
   /** Direction the body points, same sign as heading(). */
   get yaw(): number { const a = this.ids.get('fc1')! * 3, b = this.ids.get('fc5')! * 3, x = this.x; return (Math.atan2(-(x[a] - x[b]), x[b + 1] - x[a + 1]) * 180) / Math.PI; }
+  /** Direction a towed trailer points. */
+  get trailerYaw(): number { const a = this.ids.get('t:bc0')! * 3, b = this.ids.get('t:bc3')! * 3, x = this.x; return (Math.atan2(-(x[a] - x[b]), x[b + 1] - x[a + 1]) * 180) / Math.PI; }
   get speed(): number { return -this.v[this.ids.get('fc3')! * 3 + 1]; }
   /** Stiffest vibration, as spring force and damping against the step length. Explicit stepping breaks down as this nears 2. */
   limit(only?: (i: number) => boolean): { wdt: number; at: number } {

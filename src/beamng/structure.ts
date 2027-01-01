@@ -1,13 +1,13 @@
 import type { CarModel } from '../geometry/car';
+import { hitchPoints } from '../geometry/hitch';
 import { lerp, type V3 } from '../geometry/mesh';
 import { crazyOf, STEERS } from '../model/crazy';
-import { byId, ENGINES, TIRES } from '../model/options';
+import { byId, ENGINES } from '../model/options';
 import { massOf } from '../model/perf';
 import type { CarSpec } from '../model/spec';
+import { addCorner, Kit, spring, type Beam, type Node } from './kit';
+import { RAYS, wheelWeights } from './tables';
 
-/** The soft-body skeleton: point masses joined by springs. */
-export interface Node { id: string; p: V3; w: number; group: string; fuel?: boolean }
-export interface Beam { a: string; b: string; k: number; c: number; deform: number; strength: number; kind: 'body' | 'arm' | 'steer' | 'shock'; factor?: number; pre?: number; cRebound?: number }
 export type Corner = 'FL' | 'FR' | 'RL' | 'RR';
 export interface Structure {
   nodes: Node[]; beams: Beam[]; tris: [string, string, string][];
@@ -19,23 +19,9 @@ export interface Structure {
   mass: number;
 }
 
-/** BeamNG steps physics at a fixed 2000 Hz. Springs too stiff for the mass they hang on blow up, so each node gets a stiffness budget. */
-const BUDGET = 7e6; // sum of spring rates per kg
-export const STEER_LOCK = (34 * Math.PI) / 180;
-
 export function buildStructure(s: CarSpec, car: CarModel): Structure {
-  const sh = car.shape, mass = massOf(s), m = mass / 1400, e = byId(ENGINES, s.engine), tire = byId(TIRES, s.tire);
-  const nodes: Node[] = [], beams: Beam[] = [], tris: [string, string, string][] = [];
-  const c0 = crazyOf(s), raw = new Map<string, V3>(); // raw positions are from before any crazy bending
-  const at = new Map<string, Node>(), joined = new Set<string>();
-  const node = (id: string, v: V3, w: number, group: string): string => { const n = { id, p: group === 'body' || group === 'engine' ? sh.place(v) : v, w, group }; raw.set(id, v); nodes.push(n); at.set(id, n); return id; };
-  const beam = (a: string, b: string, o: Partial<Beam> & Pick<Beam, 'k' | 'deform'>): void => {
-    const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-    if (a === b || joined.has(key)) return;
-    joined.add(key);
-    beams.push({ a, b, c: 0, strength: o.deform * 4, kind: 'body', ...o });
-  };
-
+  const sh = car.shape, mass = massOf(s), m = mass / 1400, e = byId(ENGINES, s.engine);
+  const kit = new Kit((v, group) => (group === 'body' || group === 'engine' ? sh.place(v) : v)), { nodes, beams, tris, at, node, beam } = kit, c0 = crazyOf(s);
   // ---- bodyshell: seven cross-sections from nose to tail ----
   const ys = [0.06, sh.yF, sh.yF + sh.archR + 0.12, 0, sh.yR - sh.archR - 0.1, sh.yR, sh.L - 0.06];
   ys[3] = (ys[2] + ys[4]) / 2;
@@ -50,7 +36,7 @@ export function buildStructure(s: CarSpec, car: CarModel): Structure {
   const K = 2.4e6 * m;
   // crumple zones at both ends, a stiff cell in the middle
   const deformAt = [11000, 24000, 46000, 46000, 26000, 13000].map((d) => d * m);
-  const all = (a: string[], b: string[], deform: number) => { for (const i of a) for (const j of b) beam(i, j, { k: K, deform }); };
+  const all = (a: string[], b: string[], deform: number) => kit.all(a, b, K, deform);
   const sec = (i: number) => NAMES.map((n) => `${n}${i}`);
   for (let i = 0; i < S; i++) {
     all(sec(i), sec(i), Math.max(deformAt[i - 1] ?? 0, deformAt[i] ?? 0) * 0.8);
@@ -93,24 +79,9 @@ export function buildStructure(s: CarSpec, car: CarModel): Structure {
   const springs: { corner: Corner; beam: Beam }[] = [];
   for (const [c, sx, front] of [['FL', 1, true], ['FR', -1, true], ['RL', 1, false], ['RR', -1, false]] as const) {
     const ax = sh.axles[front ? 'F' : 'R'], R = ax.R, rimR = ((s.rimSize * 0.0254) / 2) * ax.k, reach = Math.min(0.17, rimR * 0.72), turn = front ? steer.f : steer.r;
-    const q = c.toLowerCase(), xw = ax.track / 2, kp = xw - 0.09, arm = Math.min(0.36, kp - 0.2), xi = kp - arm, y = ax.y;
-    const n = (id: string, x: number, yy: number, z: number, w: number, g: string) => node(`${q}_${id}`, [sx * x + ax.x, yy, z], w, g);
-    const caster = front ? 0.018 : 0;
-    const hl = n('hl', kp, y - caster, R - reach, up * 1.1, `hub_${c}`), hu = n('hu', kp, y + caster, R + reach, up * 1.0, `hub_${c}`);
-    const ht = n('ht', kp, y + 0.14, R, up * 0.7, `hub_${c}`), wi = n('wi', xw - 0.1, y, R, up * 1.1, `hub_${c}`), wo = n('wo', xw + 0.1, y, R, up * 1.1, `hub_${c}`);
+    const q = c.toLowerCase(), xw = ax.track / 2, y = ax.y;
+    const { hl, hu, wi, wo, mounts: hp } = addCorner(kit, { q, hub: `hub_${c}`, sx, x: ax.x, y, R, xw, reach, caster: front ? 0.018 : 0, strut: 0.3, up, m, K, turn });
     corners[c] = { outer: wo, inner: wi, arm: hu, group: `hub_${c}` };
-    const hub = [hl, hu, ht, wi, wo];
-    for (const a of hub) for (const b of hub) beam(a, b, { k: 3.2e6 * m, deform: 160000 * m, kind: 'arm' });
-    const hp = [
-      n('a1', xi, y - 0.2, R - reach, 1, 'mount'), n('a2', xi, y + 0.2, R - reach, 1, 'mount'), n('b1', xi, y - 0.2, R + reach, 1, 'mount'), n('b2', xi, y + 0.2, R + reach, 1, 'mount'),
-      n('ti', xi, y + 0.14, R, 0.8, 'mount'), n('st', kp - 0.1, y, R + reach + 0.3, 1, 'mount'),
-    ];
-    const arm1 = (a: string, b: string) => beam(a, b, { k: 2.6e6 * m, deform: 110000 * m, strength: 260000 * m, kind: 'arm' });
-    arm1(hl, hp[0]); arm1(hl, hp[1]); arm1(hu, hp[2]); arm1(hu, hp[3]);
-    // The rack sits behind the axle. +1 input is a right turn, which pushes the left rod out and pulls the right one in.
-    if (turn) beam(ht, hp[4], { k: 2.2e6 * m, deform: 90000 * m, strength: 220000 * m, kind: 'steer', factor: +((sx * turn * 0.14 * Math.sin(STEER_LOCK)) / arm).toFixed(4) });
-    else arm1(ht, hp[4]);
-    for (const a of hp) for (const b of hp) beam(a, b, { k: K, deform: 90000 * m });
     const i = front ? 1 : 5;
     for (const a of hp) for (const j of [i - 1, i, i + 1]) for (const f of ['fl', 'fr', 'fc', 'sl', 'sr', 'tc']) {
       if ((f === 'fl' || f === 'sl') && sx < 0) continue;
@@ -121,10 +92,19 @@ export function buildStructure(s: CarSpec, car: CarModel): Structure {
     springs.push({ corner: c, beam: beams[beams.length - 1] });
   }
 
+  // ---- tow hitch: a small frame bolted under the tail, holding the ball ----
+  if (car.ball) {
+    const { ball, frame: [x, y, z] } = hitchPoints(sh), zf = Math.max(0.1, z), w = 3.5 * Math.max(0.8, Math.sqrt(m));
+    const h = [node('h1l', [x + 0.32, y - 0.28, zf], w, 'hitch'), node('h1r', [x - 0.32, y - 0.28, zf], w, 'hitch'), node('h2', [x, y - 0.05, Math.max(zf, ball[2]) + 0.18], w, 'hitch'), node('tw', ball, w * 2, 'hitch')];
+    at.get('tw')!.extra = { couplerTag: 'tow_hitch', couplerStrength: 2001000, couplerRadius: 1 };
+    for (const a of h) for (const b of h) beam(a, b, { k: 2.4e6 * Math.max(0.7, m), deform: 120000 * Math.max(1, m), strength: 400000 * Math.max(1, m) });
+    for (const a of h) for (const f of [5, 6]) for (const q of ['fl', 'fc', 'fr', 'sl', 'sr']) beam(a, `${q}${f}`, { k: 9e5 * Math.max(0.7, m), deform: 60000 * Math.max(1, m), strength: 240000 * Math.max(1, m) });
+  }
+
   // ---- share out the mass ----
-  const rays = 16, hubNodeWeight = +(0.55 * Math.sqrt(m)).toFixed(3), tireNodeWeight = [sh.axles.F, sh.axles.R].map((a) => +(Math.max(0.19, (0.19 * a.tw * a.R) / (0.26 * 0.34)) * (tire.id === 'mud' ? 1.25 : 1)).toFixed(3)) as [number, number];
+  const rays = RAYS, hubNodeWeight = wheelWeights(s, m, sh.axles.F).hub, tireNodeWeight = [sh.axles.F, sh.axles.R].map((a) => wheelWeights(s, m, a).tire) as [number, number];
   const wheelMass = 4 * 2 * rays * (hubNodeWeight + (tireNodeWeight[0] + tireNodeWeight[1]) / 2);
-  const fixed = nodes.filter((n) => n.group === 'engine' || n.group.startsWith('hub_')).reduce((a, n) => a + n.w, 0);
+  const fixed = nodes.filter((n) => n.group === 'engine' || n.group === 'hitch' || n.group.startsWith('hub_')).reduce((a, n) => a + n.w, 0);
   const mount = 4.5 * m, mounts = nodes.filter((n) => n.group === 'mount');
   for (const n of mounts) n.w *= mount;
   const shell = nodes.filter((n) => n.group === 'body');
@@ -147,10 +127,7 @@ export function buildStructure(s: CarSpec, car: CarModel): Structure {
   }
 
   // ---- keep every node inside its stiffness budget ----
-  const load = new Map<string, number>();
-  for (const b of beams) if (b.kind !== 'shock') for (const id of [b.a, b.b]) load.set(id, (load.get(id) ?? 0) + b.k);
-  const room = (id: string) => Math.min(1, (BUDGET * at.get(id)!.w) / (load.get(id) ?? 1));
-  for (const b of beams) if (b.kind !== 'shock') { b.k = Math.round(b.k * Math.min(room(b.a), room(b.b))); b.c = +(b.k * 6e-5).toFixed(1); }
+  kit.budget();
 
   // ---- springs and dampers, sized from the weight on each axle ----
   const sprung = nodes.filter((n) => !n.group.startsWith('hub_')), yFr = sh.axles.F.y, yRr = sh.axles.R.y;
@@ -160,12 +137,9 @@ export function buildStructure(s: CarSpec, car: CarModel): Structure {
   const soft = sh.p.kind === 'offroad' || sh.p.kind === 'pickup' ? 1.45 : sh.p.kind === 'supercar' ? 2.1 : 1.75;
   for (const { corner, beam: b } of springs) {
     const load1 = (wT * (corner[0] === 'F' ? 1 - rearShare : rearShare)) / 2;
-    const a = at.get(b.a)!.p, t = at.get(b.b)!.p, l = Math.hypot(a[0] - t[0], a[1] - t[1], a[2] - t[2]), cos = Math.abs(a[2] - t[2]) / l;
-    const f = soft * Math.sqrt(s.stiffness) * (corner[0] === 'F' ? 1 : 1.08);
-    const k = ((2 * Math.PI * f) ** 2 * load1) / (cos * cos), crit = 2 * Math.sqrt(k * load1);
-    b.k = Math.round(k); b.c = Math.round(crit * 0.28); b.cRebound = Math.round(crit * 0.55);
+    const { k, crit, cos } = spring(kit, b, load1, soft * Math.sqrt(s.stiffness) * (corner[0] === 'F' ? 1 : 1.08));
     if (c0.bouncy) { b.k = Math.round(k * 0.7); b.c = Math.round(crit * 0.05); b.cRebound = Math.round(crit * 0.07); }
-    b.pre = +((load1 * 9.81) / cos / (c0.bouncy ? b.k : k)).toFixed(4);
+    if (c0.bouncy) b.pre = +((load1 * 9.81) / cos / b.k).toFixed(4);
   }
 
   if (c0.on) { // the game reads the car's axes from these four, so they stay square however bent the body is
@@ -174,14 +148,7 @@ export function buildStructure(s: CarSpec, car: CarModel): Structure {
   }
 
   // ---- collision skin ----
-  const centre: V3 = [0, sh.y0, (sh.sill + sh.zs(sh.L / 2)) / 2];
-  const tri = (a: string, b: string, c: string) => {
-    const [p, q, r] = [a, b, c].map((i) => raw.get(i)!), u = q.map((v, i) => v - p[i]), v = r.map((w, i) => w - p[i]);
-    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-    const o = p.map((x, i) => (x + q[i] + r[i]) / 3 - centre[i]);
-    tris.push(n[0] * o[0] + n[1] * o[1] + n[2] * o[2] >= 0 ? [a, b, c] : [a, c, b]);
-  };
-  const quad = (a: string, b: string, c: string, d: string) => { tri(a, b, c); tri(a, c, d); };
+  const { tri, quad } = kit.skin([0, sh.y0, (sh.sill + sh.zs(sh.L / 2)) / 2]);
   for (let i = 0; i + 1 < S; i++) {
     const j = i + 1;
     for (const q of ['l', 'r']) { quad(`f${q}${i}`, `f${q}${j}`, `s${q}${j}`, `s${q}${i}`); quad(`s${q}${i}`, `s${q}${j}`, `tc${j}`, `tc${i}`); quad(`f${q}${i}`, `f${q}${j}`, `fc${j}`, `fc${i}`); }
@@ -201,7 +168,7 @@ export function buildStructure(s: CarSpec, car: CarModel): Structure {
     quad('xl2', 'xr2', `sr${e}`, `sl${e}`); quad('xl0', 'xr0', `sr${a}`, `sl${a}`);
   }
 
-  for (const n of nodes) { n.p = n.p.map((v) => +v.toFixed(4)) as V3; n.w = +n.w.toFixed(3); }
+  kit.round();
   const eye = Math.min(sh.cab.zF - 0.16, sh.zs(sh.tub.y0) + 0.26), eyes = sh.place([Math.min(0.4, sh.hw(sh.tub.y0) * 0.42), sh.tub.y0 + 0.82, eye]);
   return {
     nodes, beams, tris, ref: ['fc3', 'fc4', 'fl3', 'tc3'], engine: eng, corners, hubNodeWeight, tireNodeWeight, rays, mass,

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { bounds, buildCar, type CarModel } from '../geometry/car';
+import { LOADS } from '../geometry/loads';
 import type { Mat, Mesh } from '../geometry/mesh';
 import { crazyOf, FUN, SKIN_SIZE, skinPixels } from '../model/crazy';
 import { byId, FINISHES } from '../model/options';
@@ -112,9 +113,9 @@ export class Viewer {
     const r = Math.max(4, sh.L * 0.62); Object.assign(this.sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r }); this.sun.shadow.camera.updateProjectionMatrix(); this.midZ = this.tall * 0.44; this.midY = (sh.L / 2 - sh.y0);
     const foot = this.floor.material.uniforms.s.value as THREE.Vector2; foot.set(sh.W / 2 + 0.05, sh.L / 2 + 0.05);
     this.boing = crazyOf(s).on;
-    if (this.boing) { // crazy cars can be any shape, so frame what was actually built
+    if (this.boing || this.model.trailer) { // crazy cars and trailers can be any shape, so frame what was actually built
       const { lo, hi } = bounds(this.model), l = hi[1] - lo[1], q = Math.max(4, l * 0.62, hi[2]);
-      this.size = Math.max(3.9, l, (hi[0] - lo[0]) * 1.15) * 1.07; this.tall = hi[2] + 0.1; this.midZ = this.tall * 0.46; this.midY = -(lo[1] + hi[1]) / 2; foot.set((hi[0] - lo[0]) / 2, l / 2);
+      this.size = Math.max(3.9, l, (hi[0] - lo[0]) * 1.15) * 1.07; this.tall = hi[2] + 0.1; this.midZ = this.tall * 0.46; this.midY = -(lo[1] + hi[1]) / 2; foot.set((hi[0] - lo[0]) / 2, this.model.trailer ? l / 2 - 0.45 : l / 2);
       Object.assign(this.sun.shadow.camera, { left: -q, right: q, top: q, bottom: -q }); this.sun.shadow.camera.updateProjectionMatrix();
     }
     if (first) this.look('hero', true); else if (Math.abs(old - this.size) > 0.25 || (this.boing && Math.abs(wasTall - this.tall) > 0.2)) this.look('hero');
@@ -152,6 +153,7 @@ export class Viewer {
     const crazy = crazyOf(s), skin = this.skin(crazy.skin);
     if (skin) { const f = byId(FINISHES, s.paint.finish); set('paint', '#ffffff', f.metallic * 0.5, f.roughness, { clearcoat: f.clearcoat, clearcoatRoughness: f.ccRough }); }
     this.material('paint').map = skin;
+    for (const [n, [color, metal, rough]] of Object.entries(LOADS) as [Mat, readonly [string, number, number]][]) set(n, color, metal, rough);
     if (crazy.on) for (const [n, [color, metal, rough, glowing]] of Object.entries(FUN) as [Mat, readonly [string, number, number, number?]][]) { set(n, color, metal, rough, { clearcoat: glowing ? 0 : 0.5 }); if (glowing) { this.material(n).emissive.set(color); this.material(n).emissiveIntensity = 1.6; } }
     const t = TRIM[s.trimFinish] ?? TRIM.black;
     set('trim', s.trimFinish === 'body' ? s.paint.color : t[0], t[1], t[2], { clearcoat: 0.6 });

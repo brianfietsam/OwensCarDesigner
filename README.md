@@ -6,6 +6,12 @@ Pick one of 54 body styles and over 600 ready-made versions, change its size, pa
 
 The **Crazy** tab switches on crazy mode: bend or stretch the body, drive on donuts, paint it like a cow, stick on googly eyes, make it out of jelly, steer backwards. All of it is exported too. Crazy cars with the boost switched on also get two keys in the game, Y for rocket boost and U for jump.
 
+## Trailers
+
+**Trim, Towing** has a **Trailer hitch** switch for every car. It is off until you want it. The **Trailers** shelf in the **Body** tab has 17 trailers, from a teardrop camper to a boat trailer and a 10.8 m box. Every hitch and every trailer use the same ball and height, so any car can pull any trailer.
+
+To tow in the game, load the car, add the trailer with **Spawn New**, back up until the ball is under the coupler and press L. L also lets go. Big-rig semi trailers need a fifth-wheel truck, which the app does not make.
+
 ## Install an exported car
 
 1. Open the BeamNG launcher, choose **Manage User Folder**, then **Open in Explorer**.
@@ -43,12 +49,12 @@ cd desktop && npm install && npm start # the Windows app, after npm run build
 | --- | --- |
 | `src/model` | Body styles, options, performance estimates, saved-car format |
 | `src/geometry` | Builds the 3D car from a spec |
-| `src/beamng` | Writes the mod: soft-body structure, powertrain, mesh, materials, zip |
+| `src/beamng` | Writes the mod: soft-body structure, powertrain, mesh, materials, zip. `trailer.ts` does trailers; `kit.ts` and `tables.ts` are shared |
 | `src/ui` | 3D showroom and controls |
 | `desktop` | The Windows app: finds BeamNG, writes the mod, updates itself |
 | `pwa` | Offline copy and updates: the service worker and the build step that lists its files |
 | `test/softbody.ts` | Small physics simulator that loads the exported file and checks the car stands, steers and survives a drop |
-| `test/rolling.ts` | Builds the wheels ring by ring, rolls the car at 108 km/h and checks that they do not wobble |
+| `test/rolling.ts` | Builds the wheels ring by ring, rolls the car at 108 km/h and checks that they do not wobble. It can also tow a trailer |
 
 Exported cars are self-contained and use none of BeamNG's own parts except its engine sounds. The simulator is a stand-in, not the game: handling still needs a check in BeamNG.drive itself.
 

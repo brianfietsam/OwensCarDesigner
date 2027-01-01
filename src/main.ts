@@ -6,9 +6,10 @@ import { BOOST_KEY, JUMP_KEY } from './beamng/export';
 import { BENDS, calm, CRAZY_LIMITS, GRIPS, HEFTS, MADE, SKINS, STEERS, STUFF, WHEELS, type Crazy } from './model/crazy';
 import * as O from './model/options';
 import { axleRatio, performance as perf, tireRadius } from './model/perf';
-import { GROUPS, PRESETS, presetById, type Group } from './model/presets';
+import { BODIES, GROUPS, PRESETS, presetById, type Group } from './model/presets';
 import { decode, encode, fromPreset, goCrazy, LIMITS, reconcile, sanitize, type CarSpec } from './model/spec';
-import { changeBody, changeVariant, surprise, variantsOf } from './model/variants';
+import { SHOWS } from './model/trailers';
+import { changeBody, changeVariant, surprise, surpriseTrailer, variantsOf } from './model/variants';
 import { chips, el, group, options, picks, slider, swatches, toggle } from './ui/controls';
 import { ICON } from './ui/icons';
 import { checkForUpdate, install, INSTALLER, installWay, restart, startPwa, updatable } from './ui/pwa';
@@ -28,6 +29,8 @@ const shared = location.hash.startsWith('#car=') ? decode(location.hash.slice(5)
 let spec: CarSpec = shared ?? sanitize(store.get<unknown>('car', fromPreset(PRESETS[0])));
 if (shared) history.replaceState(null, '', location.pathname + location.search);
 let past: CarSpec[] = [], future: CarSpec[] = [], settled = spec, timer = 0, queued = false, rebuild = false;
+
+const trailer = () => presetById(spec.body).trailer, thing = () => (trailer() ? 'trailer' : 'car');
 
 let viewer: Viewer | null = null;
 try { viewer = new Viewer($('view')); } catch (e) {
@@ -83,12 +86,14 @@ function drawTools(): void {
     ...(installWay() ? [b('install', 'Install the app', openInstall)] : []),
     b('undo', 'Undo', () => step(true), { off: !past.length }), b('redo', 'Redo', () => step(false), { off: !future.length }),
     b('light', 'Headlights', () => { viewer?.setLights(!viewer.lightsOn); drawTools(); }, { on: !!viewer?.lightsOn }),
-    b('sound', 'Rev the engine', () => { try { rev(O.byId(O.ENGINES, spec.engine)); } catch { toast('Sound is not available here'); } }),
+    ...(trailer() ? [] : [b('sound', 'Rev the engine', () => { try { rev(O.byId(O.ENGINES, spec.engine)); } catch { toast('Sound is not available here'); } })]),
     b('garage', 'Garage', openGarage),
   );
 }
 function drawSpecs(): void {
   const p = perf(spec), f = (label: string, v: string, unit: string) => el('div', {}, el('dt', { textContent: label }), el('dd', {}, v, el('small', { textContent: unit })));
+  const t = trailer();
+  if (t) { const sh = shapeOf(spec); $('specs').replaceChildren(f('Length', sh.L.toFixed(1), 'm'), f('Width', sh.W.toFixed(1), 'm'), f('Axles', String(t.axles), ''), f('Weight', p.mass.toLocaleString('en-US'), 'kg')); return; }
   $('specs').replaceChildren(f('Power', String(p.hp), 'hp'), f('0 to 60', Number.isFinite(p.zero60) ? p.zero60.toFixed(1) : '–', 's'), f('Top speed', String(Math.round(p.top)), 'mph'), f('Weight', p.mass.toLocaleString('en-US'), 'kg'));
 }
 
@@ -111,7 +116,7 @@ const PANELS: Record<Tab, () => Node[]> = {
     const now = presetById(spec.body), open = shelf ?? now.group, grid = el('div', { cls: 'bodies' });
     const swap = (next: CarSpec) => { spec = next; apply(true); settle(); const y = $('panel').scrollTop; drawAll(); $('panel').scrollTop = y; };
     grid.setAttribute('role', 'radiogroup'); grid.setAttribute('aria-label', 'Body style');
-    for (const p of PRESETS.filter((q) => q.group === open)) {
+    for (const p of BODIES.filter((q) => q.group === open)) {
       const b = el('button', { type: 'button', innerHTML: silhouette(p) }, el('b', { textContent: p.name }), el('span', { textContent: p.blurb }));
       b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(p.id === spec.body));
       b.onclick = () => swap(changeBody(spec, p.id));
@@ -121,27 +126,35 @@ const PANELS: Record<Tab, () => Node[]> = {
     shelves.classList.add('small');
     const versions = chips(`${now.name} version`, variantsOf(now.id).map((v) => ({ id: v.id, name: v.label })), spec.variant, (id) => swap(changeVariant(spec, id)));
     versions.classList.add('small');
-    const sh = shapeOf(fromPreset(now)), m = (base: number) => (v: number) => `${(base * v).toFixed(2)} m`;
-    return [group(`${now.name} versions`, versions), group('All bodies', shelves, grid), group('Proportions',
+    const sh = shapeOf(fromPreset(now)), t = now.trailer, hint = open === 'Trailers' ? [el('p', { cls: 'note', textContent: 'Any of these can go behind any car here. Switch on Trailer hitch in the car’s Trim tab, then send both to BeamNG. Save your car in the Garage first, so you can come back to it.' })] : [], m = (base: number) => (v: number) => `${(base * v).toFixed(2)} m`;
+    return [group(`${now.name} versions`, versions), group('All bodies', shelves, ...hint, grid), group('Proportions',
       slider('Length', LIMITS.length, spec.length, m(sh.L), (length) => change({ length })), slider('Width', LIMITS.width, spec.width, m(sh.W), (width) => change({ width })),
-      slider('Roof height', LIMITS.height, spec.height, (v) => `${(sh.sill + (sh.H - sh.sill) * v).toFixed(2)} m`, (height) => change({ height })), slider('Wheelbase', LIMITS.wheelbase, spec.wheelbase, pct, (wheelbase) => change({ wheelbase })))];
+      ...(t ? (t.wall > 0.25 ? [slider('Height', LIMITS.height, spec.height, pct, (height) => change({ height }))] : [])
+        : [slider('Roof height', LIMITS.height, spec.height, (v) => `${(sh.sill + (sh.H - sh.sill) * v).toFixed(2)} m`, (height) => change({ height })), slider('Wheelbase', LIMITS.wheelbase, spec.wheelbase, pct, (wheelbase) => change({ wheelbase }))]))];
   },
   paint() {
     const zone = (k: 'paint' | 'roof' | 'accent', label: string) => [swatches(label, spec[k].color, (color) => change({ [k]: { ...spec[k], color } })), chips(`${label} finish`, O.FINISHES, spec[k].finish, (finish) => change({ [k]: { ...spec[k], finish } }))];
+    const t = trailer(), id = spec.body, lines = !t || SHOWS.stripes(id) ? O.STRIPES.filter((o) => !t || !['single', 'hood', 'doors'].includes(o.id)) : SHOWS.band(id) ? [{ id: 'none', name: 'None' }, { id: 'side', name: 'Band' }] : [];
     return [
       group('Body', ...zone('paint', 'Body color')),
-      group('Roof', toggle('Contrast roof', spec.twoTone, (twoTone) => change({ twoTone }, true)), ...(spec.twoTone ? zone('roof', 'Roof color') : [])),
-      group('Stripes', chips('Stripes', O.STRIPES, spec.stripes, (stripes) => change({ stripes }, true)), ...(spec.stripes !== 'none' ? zone('accent', 'Stripe color') : [])),
-      group('Glass', slider('Window tint', LIMITS.tint, spec.tint, pct, (tint) => change({ tint }))),
+      ...(t && !SHOWS.roof(id) ? [] : [group('Roof', toggle('Contrast roof', spec.twoTone, (twoTone) => change({ twoTone }, true)), ...(spec.twoTone ? zone('roof', 'Roof color') : []))]),
+      ...(!lines.length ? [] : [group('Stripes', chips('Stripes', lines, lines.some((o) => o.id === spec.stripes) ? spec.stripes : lines[1].id, (stripes) => change({ stripes }, true)), ...(spec.stripes !== 'none' ? zone('accent', 'Stripe color') : []))]),
+      ...(t && !SHOWS.glass(id) ? [] : [group('Glass', slider('Window tint', LIMITS.tint, spec.tint, pct, (tint) => change({ tint })))]),
     ];
   },
   trim() {
     const pick = (title: string, k: keyof CarSpec, list: O.Option[]) => group(title, chips(title, list, String(spec[k]), (v) => change({ [k]: v })));
-    const tog = (label: string, k: keyof CarSpec) => toggle(label, !!spec[k], (v) => change({ [k]: v }));
+    const tog = (label: string, k: keyof CarSpec) => toggle(label, !!spec[k], (v) => change({ [k]: v })), t = trailer();
+    if (t) return [
+      ...(t.cargo ? [group('Load', tog(t.cargo.name, 'cargo'), el('p', { cls: 'note', textContent: `Adds ${t.cargo.mass.toLocaleString('en-US')} kg, so pulling it takes more power.` }))] : []),
+      ...(SHOWS.trim(spec.body) ? [pick('Trim finish', 'trimFinish', O.TRIM_FINISHES)] : []),
+      ...(t.cargo || SHOWS.trim(spec.body) ? [] : [el('p', { cls: 'note', textContent: 'Nothing to trim on this one. Try Paint or Wheels.' })]),
+    ];
     return [
       pick('Trim finish', 'trimFinish', O.TRIM_FINISHES), pick('Grille', 'grille', O.GRILLES), pick('Headlights', 'lights', O.LIGHTS), pick('Taillights', 'tail', O.TAILS),
       pick('Spoiler', 'spoiler', O.SPOILERS), pick('Hood', 'hood', O.HOODS), pick('On the roof', 'topper', O.TOPPERS), ...(spec.engine.startsWith('ev') ? [] : [pick('Exhaust', 'exhaust', O.EXHAUSTS)]),
       group('Add-ons', el('div', { cls: 'switches' }, tog('Side skirts', 'skirts'), tog('Fender flares', 'flares'), tog('Roof rack', 'rack'), tog('Bull bar', 'bullbar'), tog('Roof light bar', 'lightbar'), tog('Rear spare wheel', 'spare'))),
+      group('Towing', toggle('Trailer hitch', spec.hitch, (hitch) => { change({ hitch }); viewer?.look(hitch ? 'rear' : 'front'); }), el('p', { cls: 'note', textContent: 'Pulls any trailer from the Trailers shelf in the Body tab.' })),
     ];
   },
   wheels() {
@@ -165,15 +178,17 @@ const PANELS: Record<Tab, () => Node[]> = {
   },
   crazy() {
     const c = spec.crazy, L = CRAZY_LIMITS, times = (v: number) => `${v.toFixed(1)}×`;
-    const main = toggle('Crazy mode', c.on, (on) => { if (on && JSON.stringify({ ...c, on: false }) === JSON.stringify(calm())) replace({ ...goCrazy(spec), name: spec.name }); else crazy({ on }, true); viewer?.look('hero'); });
+    const t = trailer(), main = toggle('Crazy mode', c.on, (on) => { if (on && JSON.stringify({ ...c, on: false }) === JSON.stringify(calm())) replace({ ...goCrazy(spec), name: spec.name }); else crazy({ on }, true); viewer?.look('hero'); });
     main.classList.add('crazy-on');
-    if (!c.on) return [main, el('p', { cls: 'note', textContent: 'Bend it, put it on donuts, give it googly eyes and a rocket. It all goes to BeamNG with you, and your normal car is safe when you switch this off.' })];
+    if (!c.on) return [main, el('p', { cls: 'note', textContent: t ? 'Put it on donuts or give it a silly paint job. It all goes to BeamNG with you, and your normal trailer is safe when you switch this off.' : 'Bend it, put it on donuts, give it googly eyes and a rocket. It all goes to BeamNG with you, and your normal car is safe when you switch this off.' })];
     const pick = (title: string, k: 'bend' | 'wheel' | 'skin' | 'made' | 'grip' | 'steer' | 'heft', list: O.Option[], redraw = false) => chips(title, list, c[k], (v) => crazy({ [k]: v }, redraw));
     const size = (label: string, k: keyof typeof L) => slider(label, L[k], c[k], times, (v) => crazy({ [k]: Math.abs(v - 1) < 0.04 ? 1 : v }));
-    return [
-      el('div', { cls: 'group' }, main, el('div', { cls: 'row', style: 'margin:0' } as never,
+    const head = el('div', { cls: 'group' }, main, el('div', { cls: 'row', style: 'margin:0' } as never,
         el('button', { cls: 'btn', type: 'button', innerHTML: ICON.dice, onclick: () => { const y = $('panel').scrollTop; replace(goCrazy(spec)); $('panel').scrollTop = y; } }, 'Crazier!'),
-        el('button', { cls: 'btn', type: 'button', onclick: () => replace({ ...spec, crazy: { ...calm(), on: true } }) }, 'Start over'))),
+        el('button', { cls: 'btn', type: 'button', onclick: () => replace({ ...spec, crazy: { ...calm(), on: true } }) }, 'Start over')));
+    if (t) return [head, group('Silly wheels', pick('Silly wheels', 'wheel', WHEELS), el('p', { cls: 'note', textContent: 'Square wheels look square but still roll round in BeamNG.' })), group('Crazy paint', pick('Crazy paint', 'skin', SKINS)), group('Tires like', pick('Tires like', 'grip', GRIPS))];
+    return [
+      head,
       group('Stick things on', picks('Stick things on', STUFF, c.stuff, (stuff) => crazy({ stuff })), slider('How big', L.stuffSize, c.stuffSize, times, (stuffSize) => crazy({ stuffSize }))),
       group('Bend it', pick('Bend it', 'bend', BENDS, true), ...(c.bend === 'none' ? [] : [slider('How much', L.bendAmt, c.bendAmt, pct, (bendAmt) => crazy({ bendAmt }))])),
       group('Stretch it', size('Long', 'long'), size('Wide', 'fat'), size('Tall', 'tall'), size('Big head', 'head')),
@@ -187,7 +202,7 @@ const PANELS: Record<Tab, () => Node[]> = {
   handling() {
     return [
       group('Suspension', slider('Ride height', LIMITS.ride, spec.ride, cm, (ride) => change({ ride })), slider('Stiffness', LIMITS.stiffness, spec.stiffness, (v) => `${pct(v)}, ${v < 0.85 ? 'soft' : v > 1.4 ? 'race' : 'firm'}`, (stiffness) => change({ stiffness }))),
-      group('Brakes', chips('Brakes', O.BRAKES, spec.brakes, (brakes) => change({ brakes })), toggle('Anti-lock brakes', spec.abs, (abs) => change({ abs }))),
+      group('Brakes', chips('Brakes', O.BRAKES, spec.brakes, (brakes) => change({ brakes })), ...(trailer() ? [] : [toggle('Anti-lock brakes', spec.abs, (abs) => change({ abs }))])),
       group('Weight', slider('Body weight', LIMITS.weight, spec.weight, pct, (weight) => change({ weight }))),
     ];
   },
@@ -198,7 +213,8 @@ function drawPanel(): void {
   for (const row of $('panel').querySelectorAll<HTMLElement>('.chips.small')) { const on = row.querySelector<HTMLElement>('[aria-checked=true]'); if (on) row.scrollLeft = on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2; }
 }
 function drawTabs(): void {
-  $('tabs').replaceChildren(...TABS.map(([id, name, view]) => {
+  if (tab === 'engine' && trailer()) tab = 'body';
+  $('tabs').replaceChildren(...TABS.filter(([id]) => id !== 'engine' || !trailer()).map(([id, name, view]) => {
     const b = el('button', { type: 'button', innerHTML: ICON[id] }, name);
     b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(id === tab));
     b.onclick = () => { tab = id; drawTabs(); drawPanel(); $('panel').scrollTop = 0; viewer?.look(view); };
@@ -243,7 +259,10 @@ async function download(btn: HTMLButtonElement): Promise<void> {
   btn.disabled = false; btn.innerHTML = label;
 }
 const b = (t: string) => el('b', { textContent: t });
-const boostNote = () => (spec.crazy.on && spec.crazy.boost ? [el('p', {}, 'While driving, press ', b(BOOST_KEY.toUpperCase()), ' for rocket boost and ', b(JUMP_KEY.toUpperCase()), ' to jump.')] : []);
+const boostNote = () => (spec.crazy.on && spec.crazy.boost && !trailer() ? [el('p', {}, 'While driving, press ', b(BOOST_KEY.toUpperCase()), ' for rocket boost and ', b(JUMP_KEY.toUpperCase()), ' to jump.')] : []);
+
+const towNote = () => (trailer() ? [el('p', {}, 'To tow it, send a car with ', b('Trailer hitch'), ' switched on in its Trim tab. In the game, load the car, add this trailer with ', b('Spawn New'), ', back up until the ball is under the coupler and press ', b('L'), '. L also lets go.')]
+  : spec.hitch ? [el('p', {}, 'To hook up a trailer, back up until the ball is under its coupler and press ', b('L'), '. L also lets go.')] : []);
 
 /** The Windows app writes the car into the game's mods folder itself. */
 async function sendToGame(btn: HTMLButtonElement): Promise<void> {
@@ -255,16 +274,16 @@ async function sendToGame(btn: HTMLButtonElement): Promise<void> {
     if (sent.ok) {
       const play = el('button', { cls: 'btn go', type: 'button', textContent: 'Start BeamNG.drive' });
       play.onclick = async () => { toast(await desk.startGame() ? 'Starting BeamNG.drive' : 'Could not start it. Open BeamNG.drive yourself.'); };
-      dialog(el('h1', { textContent: `${spec.name} is in BeamNG.drive` }), el('p', {}, 'In the game, open ', b('Vehicles'), ' and search for ', b(spec.name), '. If the game was already running and the car is not there, restart the game.'), ...boostNote(),
-        el('p', { cls: 'note', textContent: 'Sending a car with the same name again replaces the old version.' }), el('div', { cls: 'row' }, play, mods));
+      dialog(el('h1', { textContent: `${spec.name} is in BeamNG.drive` }), el('p', {}, 'In the game, open ', b('Vehicles'), ' and search for ', b(spec.name), '. If the game was already running and it is not there, restart the game.'), ...boostNote(), ...towNote(),
+        el('p', { cls: 'note', textContent: `Sending a ${thing()} with the same name again replaces the old version.` }), el('div', { cls: 'row' }, play, mods));
     } else if (sent.reason === 'no-game') {
       const pick = el('button', { cls: 'btn go', type: 'button', textContent: 'Choose folder' });
       const d = dialog(el('h1', { textContent: 'Where is BeamNG.drive?' }), el('p', { textContent: 'Its folder was not found on this PC. If the game is new here, start it once and try again.' }),
         el('p', {}, 'If you moved the folder, open the BeamNG launcher and choose ', b('Manage User Folder'), ' to see where it is, then pick that folder here.'), el('div', { cls: 'row' }, pick));
       pick.onclick = async () => { const r = await desk.chooseFolder(); if (r === 'ok') { d.close(); void sendToGame(btn); } else if (r === 'wrong') toast('That does not look like a BeamNG folder'); };
-    } else if (sent.reason === 'busy') toast('BeamNG.drive is using this car. Close the game and send it again.');
-    else toast(`Could not save the car: ${sent.message}`);
-  } catch (e) { console.error('Export failed', e); toast('Could not send the car. Try again.'); }
+    } else if (sent.reason === 'busy') toast(`BeamNG.drive is using this ${thing()}. Close the game and send it again.`);
+    else toast(`Could not save the ${thing()}: ${sent.message}`);
+  } catch (e) { console.error('Export failed', e); toast(`Could not send the ${thing()}. Try again.`); }
   btn.disabled = false;
 }
 function openExport(): void {
@@ -272,15 +291,15 @@ function openExport(): void {
   const get = el('button', { cls: 'btn go', type: 'button', innerHTML: ICON.send }, 'Download the mod'); get.onclick = () => void download(get);
   const li = (...k: (Node | string)[]) => el('li', {}, ...k);
   dialog(
-    el('h1', { textContent: `Drive the ${spec.name}` }), el('p', { textContent: 'You get one zip file. BeamNG.drive loads it as a new car.' }),
+    el('h1', { textContent: trailer() ? `Tow the ${spec.name}` : `Drive the ${spec.name}` }), el('p', { textContent: `You get one zip file. BeamNG.drive loads it as a new ${thing()}.` }),
     el('ol', {},
       li('Download the zip on the PC that runs BeamNG.drive. Do not unzip it.'),
       li('Open the BeamNG launcher, choose ', b('Manage User Folder'), ', then ', b('Open in Explorer'), '.'),
       li('Put the zip in the ', b('mods'), ' folder there. Create the folder if it is missing.'),
       li('Start the game, pick any map, open ', b('Vehicles'), ' and search for ', b(spec.name), '.')),
-    ...boostNote(),
-    el('p', { cls: 'note', textContent: 'Exporting again with the same name replaces the old version of this car.' }),
-    el('div', { cls: 'row' }, get, el('button', { cls: 'btn', type: 'button', textContent: embedded ? 'Copy car code' : 'Copy link to this car', onclick: () => void copyCar() })),
+    ...boostNote(), ...towNote(),
+    el('p', { cls: 'note', textContent: `Exporting again with the same name replaces the old version of this ${thing()}.` }),
+    el('div', { cls: 'row' }, get, el('button', { cls: 'btn', type: 'button', textContent: embedded ? 'Copy code' : `Copy link to this ${thing()}`, onclick: () => void copyCar() })),
   );
 }
 
@@ -346,7 +365,7 @@ function openGarage(): void {
 }
 
 $('go').append(
-  el('button', { cls: 'btn', type: 'button', innerHTML: ICON.dice, onclick: () => { const next = surprise(); replace(spec.crazy.on ? goCrazy(next) : next); viewer?.look('hero'); } }, 'Surprise me'),
+  el('button', { cls: 'btn', type: 'button', innerHTML: ICON.dice, onclick: () => { const next = trailer() ? surpriseTrailer() : surprise(); replace(spec.crazy.on ? goCrazy(next) : next); viewer?.look('hero'); } }, 'Surprise me'),
   el('button', { cls: 'btn go', type: 'button', innerHTML: ICON.send, onclick: (e) => { if (window.desktop) void sendToGame(e.currentTarget as HTMLButtonElement); else openExport(); } }, 'Send to BeamNG'),
 );
 addEventListener('keydown', (e) => {

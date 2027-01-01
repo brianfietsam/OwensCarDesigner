@@ -1,8 +1,10 @@
+import { TRAILER_ROWS, type TrailerDef } from './trailers';
+
 /** Body styles. Distances are metres; `f` values are fractions of overall length from the nose. */
 export type Curve = [number, number][];
 
-export type Group = 'Sports' | 'Everyday' | 'Classic' | 'Trucks' | 'Off-road' | 'Work' | 'Racing';
-export const GROUPS: Group[] = ['Sports', 'Everyday', 'Classic', 'Trucks', 'Off-road', 'Work', 'Racing'];
+export type Group = 'Sports' | 'Everyday' | 'Classic' | 'Trucks' | 'Off-road' | 'Work' | 'Racing' | 'Trailers';
+export const GROUPS: Group[] = ['Sports', 'Everyday', 'Classic', 'Trucks', 'Off-road', 'Work', 'Racing', 'Trailers'];
 
 export interface BodyPreset {
   id: string;
@@ -32,6 +34,7 @@ export interface BodyPreset {
   bed?: [number, number];
   /** Closed load box behind the cab: start, end (fractions of length) and roof height. */
   box?: { f0: number; f1: number; z: number; windows?: boolean };
+  trailer?: TrailerDef; /** towed: no engine, no cabin, and its own geometry */
   cage?: boolean; /** tube frame over an open cabin */
   mid?: boolean; /** engine behind the seats */
   wide?: number; /** how far the wheels stand outside the bodywork, m */
@@ -260,5 +263,12 @@ const MORE: BodyPreset[] = [
 
 export const PRESETS: BodyPreset[] = [...ORIGINALS, ...MORE].sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
 
-const BY_ID = new Map(PRESETS.map((p) => [p.id, p]));
+/** Trailers fill the car-only fields from the van; nothing reads those for a trailer. */
+export const TRAILERS: BodyPreset[] = TRAILER_ROWS.map(({ def, rimStyle, tire, ...r }) => ({
+  ...ORIGINALS.find((p) => p.id === 'van')!, ...r, group: 'Trailers', H: def.deck + def.wall, sill: def.deck - 0.16, trailer: def, looks: { rim: rimStyle ?? 'steel', tire: tire ?? 'street', trimFinish: 'black' },
+}));
+/** PRESETS drive, TRAILERS follow, and this is everything on the shelves. */
+export const BODIES: BodyPreset[] = [...PRESETS, ...TRAILERS];
+
+const BY_ID = new Map(BODIES.map((p) => [p.id, p]));
 export const presetById = (id: string): BodyPreset => BY_ID.get(id) ?? PRESETS[0];
