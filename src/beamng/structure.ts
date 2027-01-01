@@ -122,7 +122,7 @@ export function buildStructure(s: CarSpec, car: CarModel): Structure {
   }
 
   // ---- share out the mass ----
-  const rays = 16, hubNodeWeight = +(0.55 * Math.sqrt(m)).toFixed(3), tireNodeWeight = [sh.axles.F, sh.axles.R].map((a) => +(Math.max(0.16, (0.19 * a.tw * a.R) / (0.26 * 0.34)) * (tire.id === 'mud' ? 1.25 : 1)).toFixed(3)) as [number, number];
+  const rays = 16, hubNodeWeight = +(0.55 * Math.sqrt(m)).toFixed(3), tireNodeWeight = [sh.axles.F, sh.axles.R].map((a) => +(Math.max(0.19, (0.19 * a.tw * a.R) / (0.26 * 0.34)) * (tire.id === 'mud' ? 1.25 : 1)).toFixed(3)) as [number, number];
   const wheelMass = 4 * 2 * rays * (hubNodeWeight + (tireNodeWeight[0] + tireNodeWeight[1]) / 2);
   const fixed = nodes.filter((n) => n.group === 'engine' || n.group.startsWith('hub_')).reduce((a, n) => a + n.w, 0);
   const mount = 4.5 * m, mounts = nodes.filter((n) => n.group === 'mount');
