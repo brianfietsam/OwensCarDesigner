@@ -41,4 +41,6 @@ Exported cars are self-contained and use none of BeamNG's own parts except its e
 
 ## Releases
 
-Merging to `main` publishes to `/dev/` on GitHub Pages. Production changes only when someone runs **Promote Owen's Car Designer > Prod** and names the version they checked. The version, commit and environment are shown in the app under Garage, About.
+There is one version, and it is live: merging to `main` runs the tests and publishes to https://brianfietsam.github.io/OwensCarDesigner/. Installed apps pick it up by themselves. To undo a release, revert its commit on `main`. The version and commit are shown in the app under Garage, About.
+
+The old `/dev/` address sends people to the app (`public/dev`).

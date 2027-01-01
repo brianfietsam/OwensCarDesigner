@@ -66,7 +66,8 @@ function step(back: boolean): void {
 /* ---------- chrome ---------- */
 const nameBox = $<HTMLInputElement>('name');
 nameBox.oninput = () => change({ name: nameBox.value.slice(0, 32) });
-nameBox.onchange = () => { if (!nameBox.value.trim()) change({ name: 'My car' }); drawAll(); };
+// Leave the toolbar alone here: this runs between press and release when someone taps a button straight from the name box.
+nameBox.onchange = () => { if (!nameBox.value.trim()) change({ name: 'My car' }); nameBox.value = spec.name; };
 nameBox.onkeydown = (e) => { if (e.key === 'Enter') nameBox.blur(); };
 
 function drawTools(): void {
@@ -241,7 +242,7 @@ function openGarage(): void {
   const inp = el('input', { placeholder: 'Paste a car link or code', ariaLabel: 'Car link or code', autocomplete: 'off' });
   const open = () => { const s = decode(inp.value.trim().split('#car=').pop()!); if (!s) { toast('That is not a car code'); return; } replace(s); d.close(); };
   inp.onkeydown = (e) => { if (e.key === 'Enter') open(); };
-  const env = embedded ? 'Preview' : /^(localhost|127\.)/.test(location.hostname) ? 'Local' : location.pathname.includes('/dev/') ? 'Development' : 'Production';
+  const env = embedded ? 'Preview' : /^(localhost|127\.)/.test(location.hostname) ? 'Local' : 'Production';
   const about = el('dl', { cls: 'about' });
   for (const [k, v] of [['Version', __VERSION__], ['Commit', __COMMIT__], ['Environment', env], ['Build date', __BUILT__]]) about.append(el('dt', { textContent: k }), el('dd', { textContent: v }));
   const upd = el('button', { cls: 'btn', type: 'button', textContent: 'Check for updates' });
@@ -277,6 +278,6 @@ addEventListener('hashchange', () => {
 viewer?.update(spec, true);
 drawAll();
 startPwa({ changed: drawTools, ready: () => toast('An update is ready', ['Restart', restart]), save: () => { settle(); store.set('car', spec); } });
-const seen = `version:${location.pathname}`, last = store.get(seen, ''); // Dev and Production share storage
+const seen = 'version', last = store.get(seen, '');
 if (last && last !== __VERSION__) toast(`Updated to version ${__VERSION__}`);
 store.set(seen, __VERSION__);
