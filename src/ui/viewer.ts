@@ -40,7 +40,7 @@ export class Viewer {
   private car = new THREE.Group();
   private mats = new Map<Mat, THREE.MeshPhysicalMaterial>();
   private floor: THREE.Mesh<THREE.CircleGeometry, THREE.ShaderMaterial>;
-  private size = 4.6; private midZ = 0.6;
+  private size = 4.6; private tall = 1.4; private sun = new THREE.DirectionalLight('#fff', 1.1); private midZ = 0.6; private midY = 0;
   private goal: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
   private dirty = true; private bump = 0;
   private bg = new THREE.Color('#d9d9d6'); private bgGoal = new THREE.Color('#d9d9d6');
@@ -58,9 +58,9 @@ export class Viewer {
     host.append(this.renderer.domElement);
     this.scene.environment = studio(this.renderer);
     this.scene.background = this.bg;
-    const sun = new THREE.DirectionalLight('#fff', 1.1);
-    sun.position.set(2.5, 7, 3); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 9;
-    Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 14 });
+    const sun = this.sun;
+    sun.position.set(4, 11.2, 4.8); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 9;
+    Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 24 });
     sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
     this.scene.add(sun);
     const sh = new THREE.Mesh(new THREE.CircleGeometry(12, 48), new THREE.ShadowMaterial({ opacity: 0.22 }));
@@ -103,7 +103,8 @@ export class Viewer {
     for (const c of [...this.car.children]) if (c !== this.beams) { this.car.remove(c); (c as THREE.Mesh).geometry.dispose(); }
     for (const p of this.model.parts) for (const m of p.meshes) this.car.add(this.mesh(m));
     const sh = this.model.shape;
-    this.size = Math.max(sh.L, 3.9); this.midZ = (sh.H + sh.lift) * 0.46;
+    this.size = Math.max(sh.L, 3.9); this.tall = (sh.p.box?.z ?? sh.H) + sh.lift + 0.15;
+    const r = Math.max(4, sh.L * 0.62); Object.assign(this.sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r }); this.sun.shadow.camera.updateProjectionMatrix(); this.midZ = this.tall * 0.44; this.midY = (sh.L / 2 - sh.y0);
     this.floor.material.uniforms.s.value.set(sh.W / 2 + 0.05, sh.L / 2 + 0.05);
     if (first) this.look('hero', true); else if (Math.abs(old - this.size) > 0.25) this.look('hero');
     if (!first && !this.calm) this.bump = 1;
@@ -130,7 +131,7 @@ export class Viewer {
     set('trim', s.trimFinish === 'body' ? s.paint.color : t[0], t[1], t[2], { clearcoat: 0.6 });
     set('black', '#131416', 0.1, 0.5); set('under', '#0b0b0c', 0, 0.95); set('interior', '#1d1e21', 0, 0.85); set('seat', '#2a2b2f', 0, 0.75);
     set('tire', '#17181a', 0, 0.86); set('rim', s.rimColor, 0.75, 0.3, { clearcoat: 0.7 }); set('disc', '#9a9da1', 0.95, 0.32); set('caliper', s.caliper, 0.1, 0.4, { clearcoat: 1 });
-    set('exhaust', '#d6d8da', 1, 0.15); set('plate', '#e9ebe6', 0, 0.5); set('signal', '#e98a1c', 0, 0.25, { clearcoat: 1 });
+    set('exhaust', '#d6d8da', 1, 0.15); set('plate', '#e9ebe6', 0, 0.5); set('signal', '#e98a1c', 0, 0.25, { clearcoat: 1 }); set('beacon', '#1446ff', 0, 0.2, { clearcoat: 1 }); this.material('beacon').emissive.set('#0a2cff');
     const g = this.material('glass');
     Object.assign(g, { transparent: true, opacity: 0.38 + s.tint * 0.57, metalness: 0.1, roughness: 0.03, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 1.1 }); g.color.set('#0c1114');
     this.glow();
@@ -150,10 +151,10 @@ export class Viewer {
   look(v: View, now = false): void {
     const [az, el, k] = VIEWS[v], a = (az * Math.PI) / 180, e = (el * Math.PI) / 180;
     const asp = this.cam.aspect, half = Math.tan((this.cam.fov * Math.PI) / 360);
-    const need = Math.max((this.size * 0.52) / (half * asp), (this.size * 0.27) / half) + 0.8, d = need * k;
-    const target = new THREE.Vector3(0, this.midZ, 0);
+    const need = Math.max((this.size * 0.52) / (half * asp), (this.size * 0.27) / half, (this.tall * 0.82) / half) + 0.8, d = need * k;
+    const target = new THREE.Vector3(0, this.midZ, this.midY);
     // az 0 looks at the nose: the nose points to -y in the car's frame, which is +z here
-    const pos = new THREE.Vector3(Math.sin(a) * Math.cos(e) * -d, target.y + Math.sin(e) * d, Math.cos(a) * Math.cos(e) * d);
+    const pos = new THREE.Vector3(Math.sin(a) * Math.cos(e) * -d, target.y + Math.sin(e) * d, target.z + Math.cos(a) * Math.cos(e) * d);
     if (now || this.calm) { this.cam.position.copy(pos); this.ctl.target.copy(target); this.ctl.update(); } else this.goal = { pos, target };
     this.ctl.minDistance = 2.2; this.ctl.maxDistance = need * 1.7;
     this.dirty = true;

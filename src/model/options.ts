@@ -32,8 +32,15 @@ export const ENGINES: Engine[] = [
   { id: 'v8sc', name: '6.2 supercharged V8', note: 'Tire smoke included', kind: 'gas', cyl: 8, litres: 6.2, torque: 890, curve: BLOWN, idle: 800, redline: 6500, mass: 255, inertia: 0.21, sound: V8_SND },
   { id: 'v10', name: '5.2 V10', note: 'Screams to 8,700', kind: 'gas', cyl: 10, litres: 5.2, torque: 575, curve: NA, idle: 900, redline: 8700, mass: 230, inertia: 0.14, sound: V8_SND },
   { id: 'v12', name: '6.5 V12', note: 'An orchestra', kind: 'gas', cyl: 12, litres: 6.5, torque: 730, curve: NA, idle: 900, redline: 9000, mass: 265, inertia: 0.18, sound: V8_SND },
+  { id: 'rotary', name: '1.3 twin rotary', note: 'Spins like a blender', kind: 'gas', cyl: 4, litres: 1.3, torque: 270, curve: TURBO, idle: 950, redline: 8800, mass: 120, inertia: 0.07, sound: I4_SND },
+  { id: 'flat6', name: '4.0 flat-six', note: 'Howls behind you', kind: 'gas', cyl: 6, litres: 4, torque: 460, curve: NA, idle: 850, redline: 9000, mass: 185, inertia: 0.11, sound: V8_SND },
+  { id: 'v8race', name: '5.9 race V8', note: 'Flat out all day', kind: 'gas', cyl: 8, litres: 5.9, torque: 690, curve: NA, idle: 1000, redline: 9000, mass: 220, inertia: 0.13, sound: V8_SND },
+  { id: 'w16', name: '8.0 quad-turbo W16', note: 'Four turbos, no manners', kind: 'gas', cyl: 16, litres: 8, torque: 1600, curve: TURBO, idle: 800, redline: 6900, mass: 400, inertia: 0.3, sound: V8_SND },
+  { id: 'drag', name: '8.9 blown drag V8', note: 'Please wear earplugs', kind: 'gas', cyl: 8, litres: 8.9, torque: 1900, curve: BLOWN, idle: 1100, redline: 7200, mass: 300, inertia: 0.24, sound: V8_SND },
+  { id: 'd67', name: '6.7 turbo-diesel', note: 'Pulls anything', kind: 'diesel', cyl: 6, litres: 6.7, torque: 1250, curve: TURBO, idle: 650, redline: 3400, mass: 480, inertia: 0.5, sound: V8_SND },
   { id: 'ev1', name: 'Single electric motor', note: 'Silent and instant', kind: 'electric', cyl: 0, litres: 0, torque: 190, curve: EV, idle: 0, redline: 15000, mass: 75, inertia: 0.03 },
   { id: 'ev2', name: 'Performance electric', note: 'Warp speed', kind: 'electric', cyl: 0, litres: 0, torque: 840, curve: EV, idle: 0, redline: 17000, mass: 150, inertia: 0.05 },
+  { id: 'ev3', name: 'Triple electric', note: 'Bends time slightly', kind: 'electric', cyl: 0, litres: 0, torque: 1400, curve: EV, idle: 0, redline: 18000, mass: 220, inertia: 0.07 },
 ];
 
 export interface Gearbox extends Option { type: 'manual' | 'auto' | 'seq' | 'ev'; ratios: number[]; shift: number }
@@ -88,6 +95,7 @@ export const TRIM_FINISHES: Option[] = [
 export const STRIPES: Option[] = [
   { id: 'none', name: 'None' }, { id: 'dual', name: 'Dual racing' }, { id: 'single', name: 'Single wide' },
   { id: 'offset', name: 'Offset' }, { id: 'side', name: 'Side stripe' }, { id: 'rocker', name: 'Rocker' },
+  { id: 'doors', name: 'Color doors' }, { id: 'hood', name: 'Color hood' }, { id: 'checker', name: 'Checkers' },
 ];
 export const GRILLES: Option[] = [
   { id: 'wide', name: 'Wide mouth' }, { id: 'bars', name: 'Classic bars' }, { id: 'full', name: 'Full width' },
@@ -103,6 +111,9 @@ export const TAILS: Option[] = [
 export const SPOILERS: Option[] = [
   { id: 'none', name: 'None' }, { id: 'lip', name: 'Lip' }, { id: 'duck', name: 'Ducktail' },
   { id: 'wing', name: 'Big wing' }, { id: 'roof', name: 'Roof' },
+];
+export const TOPPERS: Option[] = [
+  { id: 'none', name: 'None' }, { id: 'police', name: 'Police lights' }, { id: 'rescue', name: 'Rescue lights' }, { id: 'taxi', name: 'Taxi sign' }, { id: 'board', name: 'Surfboard' },
 ];
 export const HOODS: Option[] = [
   { id: 'plain', name: 'Plain' }, { id: 'scoop', name: 'Scoop' }, { id: 'vents', name: 'Vents' }, { id: 'bulge', name: 'Power bulge' },

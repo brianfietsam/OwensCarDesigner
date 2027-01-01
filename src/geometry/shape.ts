@@ -40,7 +40,7 @@ export function shapeOf(s: CarSpec): Shape {
   const zt0 = remap(p.top), zs0 = remap(p.shoulder);
   const H = hz(p.H);
   const hw = (y: number) => {
-    const a = 1 - smooth(0, fy(0.2), y), b = smooth(L - fy(0.2), L, y);
+    const end = Math.min(fy(0.2), 1), a = 1 - smooth(0, end, y), b = smooth(L - end, L, y);
     return (W / 2) * (1 - p.taperF * a * a - p.taperR * b * b);
   };
   const zb = (y: number) => sill + 0.05 * (1 - smooth(0, 0.35, y)) + 0.09 * smooth(L - 0.5, L, y);
@@ -69,7 +69,7 @@ export function shapeOf(s: CarSpec): Shape {
   const cab = { fb: fy(c.fb), ft: fy(c.ft), rt: fy(c.rt), rb: fy(c.rb), zF: H, zR: sill + (H - sill) * (c.zR ?? 1) };
   const tub = { y0: cab.fb + 0.3, y1: Math.max(cab.rb - (c.open ? 0.02 : 0.24), cab.fb + 0.9), z: sill + 0.14, wall: 0.13 };
   return {
-    p, L, W, H, wb, yF, yR, y0: (yF + yR) / 2, lift: s.ride + (R - p.R), R, tw, track: W - tw - 0.05 + (s.flares ? 0.05 : 0), archR, archZ, sill,
+    p, L, W, H, wb, yF, yR, y0: (yF + yR) / 2, lift: s.ride + (R - p.R), R, tw, track: W - tw - 0.05 + (s.flares ? 0.05 : 0) + (p.wide ?? 0), archR, archZ, sill,
     fy, hw, zs: zs0, zt: zt0, zb, topZ, sideX, warp, cab, tub,
   };
 }

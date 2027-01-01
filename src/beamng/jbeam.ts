@@ -13,6 +13,8 @@ export function buildJbeam(s: CarSpec, car: CarModel, slug: string, meshes: { na
   const eng = byId(ENGINES, s.engine), box = byId(GEARBOXES, s.gearbox), tire = byId(TIRES, s.tire), brakes = brakeTorque(s);
   const ev = eng.kind === 'electric', m = st.mass / 1400, fd = +axleRatio(s).toFixed(3);
 
+  const hubK = Math.sqrt(m); // matches how hub node weight grows, so heavy vehicles keep the same stability margin
+
   // nodes
   const nodes: Row[] = [['id', 'posX', 'posY', 'posZ'], { frictionCoef: 0.5 }, { nodeMaterial: '|NM_METAL' }, { selfCollision: false }, { collision: true }];
   let group = '';
@@ -45,12 +47,12 @@ export function buildJbeam(s: CarSpec, car: CarModel, slug: string, meshes: { na
   const triangles: Row[] = [['id1:', 'id2:', 'id3:'], { group: `${slug}_body` }, { groundModel: 'plastic' }, { dragCoef: Math.round(sh.p.cd * 32) }, ...st.tris, { group: '' }];
 
   // wheels
-  const psi = Math.round(Math.min(44, Math.max(22, 29 + (st.mass - 1400) / 70)));
+  const psi = Math.round(Math.min(95, Math.max(22, 29 + (st.mass - 1400) / 70)));
   const pressureWheels: Row[] = [
     ['name', 'hubGroup', 'group', 'node1:', 'node2:', 'nodeS', 'nodeArm:', 'wheelDir'],
     { selfCollision: false }, { collision: true },
     { hubRadius: +((s.rimSize * 0.0254) / 2 - 0.005).toFixed(3) }, { wheelOffset: 0 }, { hubWidth: +(sh.tw * 0.82).toFixed(3) }, { numRays: st.rays },
-    { hubTreadBeamSpring: Math.round(7e5 * m), hubTreadBeamDamp: 7 }, { hubPeripheryBeamSpring: Math.round(7e5 * m), hubPeripheryBeamDamp: 7 }, { hubSideBeamSpring: Math.round(1e6 * m), hubSideBeamDamp: 7 },
+    { hubTreadBeamSpring: Math.round(7e5 * hubK), hubTreadBeamDamp: 7 }, { hubPeripheryBeamSpring: Math.round(7e5 * hubK), hubPeripheryBeamDamp: 7 }, { hubSideBeamSpring: Math.round(1e6 * hubK), hubSideBeamDamp: 7 },
     { hubNodeWeight: st.hubNodeWeight }, { hubNodeMaterial: '|NM_METAL' }, { hubFrictionCoef: 0.5 },
     { hubBeamDeform: Math.round(60000 * m), hubBeamStrength: Math.round(160000 * m) },
     { hasTire: true }, { radius: +sh.R.toFixed(3) }, { tireWidth: +(sh.tw * 0.96).toFixed(3) },

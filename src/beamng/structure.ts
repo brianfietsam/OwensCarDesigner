@@ -66,9 +66,20 @@ export function buildStructure(s: CarSpec, car: CarModel): Structure {
     all(all6, all6, 22000 * m);
     for (let i = 0; i < 3; i++) for (const q of pillars(i)) all([`rl${i}`, `rr${i}`], [`sl${q}`, `sr${q}`, `tc${q}`], 20000 * m);
   }
+  // ---- load box or roll cage: four posts braced to the nearest sections ----
+  const frame: [number, number, number][] = [];
+  const bx = sh.p.box;
+  if (bx) for (const f of [bx.f0, (bx.f0 + bx.f1) / 2, bx.f1]) frame.push([sh.fy(f), sh.W / 2 * 0.9, bx.z - 0.05]);
+  else if (sh.p.cage) for (const y of [sh.cab.ft, sh.cab.rt - 0.05]) frame.push([y, rw(y), sh.H + 0.08]);
+  if (frame.length) {
+    frame.forEach(([y, x, z], i) => { node(`xl${i}`, [x, Y(y), Z(z)], 0.4, 'body'); node(`xr${i}`, [-x, Y(y), Z(z)], 0.4, 'body'); });
+    const ids = frame.flatMap((_, i) => [`xl${i}`, `xr${i}`]);
+    all(ids, ids, 20000 * m);
+    frame.forEach(([y], i) => { for (const q of nearest(y, 3)) all([`xl${i}`, `xr${i}`], [`sl${q}`, `sr${q}`, `tc${q}`], 20000 * m); });
+  }
 
   // ---- engine or motor ----
-  const mid = s.body === 'supercar', yE = e.kind === 'electric' ? (s.drive === 'fwd' ? sh.yF : sh.yR) : mid ? sh.yR - 0.42 : sh.yF + 0.08;
+  const mid = !!sh.p.mid, yE = e.kind === 'electric' ? (s.drive === 'fwd' ? sh.yF : sh.yR) : mid ? sh.yR - 0.42 : sh.yF + 0.08;
   const engW = Math.max(9, e.mass / 5), ez = zFloor + 0.1;
   const eng = [node('e1l', [0.2, Y(yE - 0.2), Z(ez)], engW, 'engine'), node('e1r', [-0.2, Y(yE - 0.2), Z(ez)], engW, 'engine'), node('e2l', [0.2, Y(yE + 0.2), Z(ez)], engW, 'engine'), node('e2r', [-0.2, Y(yE + 0.2), Z(ez)], engW, 'engine'), node('e3', [0, Y(yE), Z(ez + 0.3)], engW, 'engine')];
   all(eng, eng, 90000 * m);
@@ -77,7 +88,7 @@ export function buildStructure(s: CarSpec, car: CarModel): Structure {
 
   // ---- suspension: double wishbones all round ----
   const corners = {} as Structure['corners'];
-  const unsprung = 24 * Math.sqrt(m), up = unsprung / 5, R = sh.R, rimR = (s.rimSize * 0.0254) / 2;
+  const unsprung = 24 * Math.max(Math.sqrt(m), m), up = unsprung / 5, R = sh.R, rimR = (s.rimSize * 0.0254) / 2;
   const reach = Math.min(0.17, rimR * 0.72);
   const springs: { corner: Corner; beam: Beam }[] = [];
   for (const [c, sx, yA, front] of [['FL', 1, sh.yF, true], ['FR', -1, sh.yF, true], ['RL', 1, sh.yR, false], ['RR', -1, sh.yR, false]] as const) {
@@ -120,7 +131,7 @@ export function buildStructure(s: CarSpec, car: CarModel): Structure {
   for (const n of shell) {
     const i = Number(n.id.slice(2));
     if (n.id[0] === 'f' && e.kind === 'electric' && i >= 2 && i <= 4) n.w *= 2; // battery in the floor
-    if (n.id[0] !== 'r' && (i === 0 || i === 6)) n.w *= 0.55;
+    if (n.id[0] !== 'r' && n.id[0] !== 'x' && (i === 0 || i === 6)) n.w *= 0.55;
   }
   const spare = mass - fixed - wheelMass - fuel - mounts.reduce((a, n) => a + n.w, 0), tot = shell.reduce((a, n) => a + n.w, 0);
   for (const n of shell) n.w *= spare / tot;
@@ -137,7 +148,7 @@ export function buildStructure(s: CarSpec, car: CarModel): Structure {
   let wT = 0, wy = 0;
   for (const n of sprung) { const w = n.w + (n.fuel ? fuel / 2 : 0); wT += w; wy += w * n.p[1]; }
   const rearShare = (wy / wT - yFr) / (yRr - yFr);
-  const soft = s.body === 'offroad' || s.body === 'pickup' ? 1.45 : s.body === 'supercar' ? 2.1 : 1.75;
+  const soft = sh.p.kind === 'offroad' || sh.p.kind === 'pickup' ? 1.45 : sh.p.kind === 'supercar' ? 2.1 : 1.75;
   for (const { corner, beam: b } of springs) {
     const load1 = (wT * (corner[0] === 'F' ? 1 - rearShare : rearShare)) / 2;
     const a = at.get(b.a)!.p, t = at.get(b.b)!.p, l = Math.hypot(a[0] - t[0], a[1] - t[1], a[2] - t[2]), cos = Math.abs(a[2] - t[2]) / l;
@@ -166,6 +177,13 @@ export function buildStructure(s: CarSpec, car: CarModel): Structure {
     quad('rl0', 'rr0', 'rr1', 'rl1'); quad('rl1', 'rr1', 'rr2', 'rl2');
     quad(`sl${a}`, `sr${a}`, 'rr0', 'rl0'); quad(`sl${z}`, `sr${z}`, 'rr2', 'rl2');
     for (const q of ['l', 'r']) { tri(`s${q}${a}`, `r${q}0`, `r${q}1`); if (c !== a) tri(`s${q}${a}`, `s${q}${c}`, `r${q}1`); if (c !== z) tri(`s${q}${c}`, `s${q}${z}`, `r${q}1`); tri(`s${q}${z}`, `r${q}1`, `r${q}2`); }
+  }
+
+  if (bx) {
+    const a = nearest(sh.fy(bx.f0), 1)[0], e = S - 1;
+    for (const i of [0, 1]) { quad(`xl${i}`, `xr${i}`, `xr${i + 1}`, `xl${i + 1}`); for (const q of ['l', 'r']) tri(`x${q}${i}`, `x${q}${i + 1}`, `s${q}${i ? e : a}`); }
+    for (const q of ['l', 'r']) tri(`s${q}${a}`, `s${q}${e}`, `x${q}1`);
+    quad('xl2', 'xr2', `sr${e}`, `sl${e}`); quad('xl0', 'xr0', `sr${a}`, `sl${a}`);
   }
 
   for (const n of nodes) { n.p = n.p.map((v) => +v.toFixed(4)) as V3; n.w = +n.w.toFixed(3); }

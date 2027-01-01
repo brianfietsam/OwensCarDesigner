@@ -6,12 +6,14 @@ export interface CarSpec {
   v: 1;
   name: string;
   body: string;
+  /** The ready-made version this car started from. */
+  variant: string;
   /** Multipliers on the body style's own size. */
   length: number; width: number; height: number; wheelbase: number;
   paint: Paint; roof: Paint; accent: Paint;
   twoTone: boolean;
   stripes: string;
-  trimFinish: string; grille: string; lights: string; tail: string; spoiler: string; hood: string; exhaust: string;
+  trimFinish: string; grille: string; lights: string; tail: string; spoiler: string; hood: string; exhaust: string; topper: string;
   skirts: boolean; flares: boolean; rack: boolean; bullbar: boolean; lightbar: boolean; spare: boolean;
   tint: number;
   rim: string; rimColor: string; rimSize: number; tireSize: number; tireWidth: number; tire: string; caliper: string;
@@ -22,13 +24,13 @@ export interface CarSpec {
 export const LIMITS = {
   length: [0.85, 1.2], width: [0.9, 1.15], height: [0.85, 1.2], wheelbase: [0.9, 1.15],
   tint: [0, 1], rimSize: [14, 24], tireSize: [0.85, 1.35], tireWidth: [0.8, 1.35],
-  tune: [0.5, 3], finalDrive: [2.4, 5.2], ride: [-0.08, 0.3], stiffness: [0.5, 2.2], weight: [0.7, 1.4],
+  tune: [0.5, 3], finalDrive: [2.4, 7], ride: [-0.08, 0.3], stiffness: [0.5, 2.2], weight: [0.7, 1.4],
 } as const;
 
 export function fromPreset(p: BodyPreset): CarSpec {
   const k = p.looks;
   return {
-    v: 1, name: p.name, body: p.id,
+    v: 1, name: p.name, body: p.id, variant: 'standard',
     length: 1, width: 1, height: 1, wheelbase: 1,
     paint: { color: '#c8102e', finish: 'gloss' },
     roof: { color: '#0c0d0e', finish: 'gloss' },
@@ -36,20 +38,13 @@ export function fromPreset(p: BodyPreset): CarSpec {
     twoTone: false,
     stripes: k.stripes ?? 'none',
     trimFinish: k.trimFinish ?? 'black', grille: k.grille ?? 'wide', lights: k.lights ?? 'angular', tail: k.tail ?? 'slim',
-    spoiler: k.spoiler ?? 'none', hood: k.hood ?? 'plain', exhaust: 'dual',
+    spoiler: k.spoiler ?? 'none', hood: k.hood ?? 'plain', exhaust: 'dual', topper: 'none',
     skirts: !!k.skirts, flares: !!k.flares, rack: !!k.rack, bullbar: !!k.bullbar, lightbar: !!k.lightbar, spare: !!k.spare,
     tint: 0.45,
     rim: k.rim ?? 'five', rimColor: '#b4b8bc', rimSize: p.rim, tireSize: 1, tireWidth: 1, tire: k.tire ?? 'street', caliper: '#c8102e',
-    engine: p.engine, tune: 1, drive: p.drive, gearbox: p.gearbox, finalDrive: 3.6,
+    engine: p.engine, tune: 1, drive: p.drive, gearbox: p.gearbox, finalDrive: +Math.min(6.6, Math.max(3.6, 3.6 * (p.R / 0.35) * (p.mass > 2800 ? 1.25 : 1))).toFixed(2),
     ride: 0, stiffness: 1, brakes: 'std', abs: true, weight: 1,
   };
-}
-
-/** Swap the body but keep the paint, which is the part people are attached to. */
-export function changeBody(s: CarSpec, id: string): CarSpec {
-  const n = fromPreset(presetById(id));
-  const named = !PRESETS.some((p) => p.name === s.name);
-  return { ...n, name: named ? s.name : n.name, paint: s.paint, roof: s.roof, accent: s.accent, twoTone: s.twoTone, rimColor: s.rimColor, caliper: s.caliper, tint: s.tint };
 }
 
 /** Electric motors have one gear; combustion engines need several. */
@@ -73,7 +68,7 @@ export function sanitize(raw: unknown): CarSpec {
   }
   const pick = (k: string, list: O.Option[]) => { if (list.some((o) => o.id === r[k])) out[k] = r[k]; };
   pick('stripes', O.STRIPES); pick('trimFinish', O.TRIM_FINISHES); pick('grille', O.GRILLES); pick('lights', O.LIGHTS);
-  pick('tail', O.TAILS); pick('spoiler', O.SPOILERS); pick('hood', O.HOODS); pick('exhaust', O.EXHAUSTS);
+  pick('tail', O.TAILS); pick('spoiler', O.SPOILERS); pick('hood', O.HOODS); pick('exhaust', O.EXHAUSTS); pick('topper', O.TOPPERS);
   pick('rim', O.RIMS); pick('tire', O.TIRES); pick('engine', O.ENGINES); pick('drive', O.DRIVES); pick('gearbox', O.GEARBOXES); pick('brakes', O.BRAKES);
   for (const k of ['twoTone', 'skirts', 'flares', 'rack', 'bullbar', 'lightbar', 'spare', 'abs']) if (typeof r[k] === 'boolean') out[k] = r[k];
   for (const k of ['rimColor', 'caliper']) if (isHex(r[k])) out[k] = r[k];
@@ -81,6 +76,7 @@ export function sanitize(raw: unknown): CarSpec {
     const p = r[k] as Paint | undefined;
     if (p && isHex(p.color) && O.FINISHES.some((f) => f.id === p.finish)) out[k] = { color: p.color, finish: p.finish };
   }
+  if (typeof r.variant === 'string' && /^[a-z0-9]{1,16}$/.test(r.variant)) out.variant = r.variant;
   if (typeof r.name === 'string' && r.name.trim()) out.name = r.name.trim().slice(0, 32);
   return reconcile(base);
 }

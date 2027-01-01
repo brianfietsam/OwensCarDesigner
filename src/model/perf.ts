@@ -24,7 +24,9 @@ export function massOf(s: CarSpec): number {
   const p = presetById(s.body), e = byId(ENGINES, s.engine);
   const size = s.length * s.width * (0.5 + 0.5 * s.height);
   const battery = e.kind === 'electric' ? 320 : 0;
-  return Math.round((p.mass - byId(ENGINES, p.engine).mass - (byId(ENGINES, p.engine).kind === 'electric' ? 220 : 0)) * size * s.weight + e.mass + battery + (s.drive === 'awd' ? 60 : 0));
+  const shell = (p.mass - byId(ENGINES, p.engine).mass - (byId(ENGINES, p.engine).kind === 'electric' ? 220 : 0)) * size * s.weight;
+  // Below this the soft body has too little mass per node to stay stable in the game.
+  return Math.round(Math.max(420, shell) + e.mass + battery + (s.drive === 'awd' ? 60 : 0));
 }
 
 export const tireRadius = (s: CarSpec): number => {
