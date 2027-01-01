@@ -1,0 +1,502 @@
+import type { CarSpec } from '../model/spec';
+import { clamp, cross, dot, lerp, Projector, smooth, Soup, sub, type Dir, type Hit, type Mat, type Mesh, type V3 } from './mesh';
+import { shapeOf, type Shape } from './shape';
+import { buildWheel } from './wheel';
+
+export type PartId = 'body' | 'tire_FL' | 'tire_FR' | 'tire_RL' | 'tire_RR' | 'rim_FL' | 'rim_FR' | 'rim_RL' | 'rim_RR' | 'brake_FL' | 'brake_FR' | 'brake_RL' | 'brake_RR';
+export interface CarModel { shape: Shape; parts: { id: PartId; meshes: Mesh[] }[]; wheels: Record<'FL' | 'FR' | 'RL' | 'RR', V3> }
+
+/* ---------- lower body ---------- */
+
+const NS = 9, NR = 4, NT = 7; // points up the flank, over the shoulder, across the top
+
+function lowerBody(s: CarSpec, sh: Shape, g: Soup): void {
+  const { L, yF, yR, archR, archZ, p } = sh;
+  const bed = p.bed ? ([sh.fy(p.bed[0]), sh.fy(p.bed[1])] as const) : null;
+  const tubs = [{ y0: sh.tub.y0, y1: sh.tub.y1, z: sh.tub.z, wall: sh.tub.wall, mat: 'interior' as Mat }];
+  if (bed) tubs.push({ y0: bed[0], y1: bed[1], z: sh.sill + 0.34, wall: 0.07, mat: 'black' });
+
+  interface St { y: number; arch: number | null; tub: number | null; shrink: number }
+  const st: St[] = [];
+  const nr = p.noseR;
+  for (const a of [12, 35, 60, 90]) { const t = (a * Math.PI) / 180; st.push({ y: nr * (1 - Math.cos(Math.PI / 2 - t) ** 0.5 * (a === 90 ? 0 : 1)), arch: null, tub: null, shrink: 1 - Math.sin(t) }); }
+  st[0].y = 0;
+  for (const [i, y] of [nr * 0.12, nr * 0.42].entries()) st[i + 1].y = y;
+  st[3].y = nr;
+  const ends = st.map((q) => ({ ...q, y: L - q.y * 0.8 }));
+  const ys = new Set<number>();
+  for (let i = 1; i < 44; i++) ys.add(nr + ((L - nr * 1.8) * i) / 44);
+  const inArch = (y: number, c: number) => Math.abs(y - c) < archR - 1e-6;
+  const plain = [...ys].filter((y) => !inArch(y, yF) && !inArch(y, yR) && y > nr + 0.02 && y < L - nr * 0.8 - 0.02);
+  for (const y of plain) st.push({ y, arch: null, tub: null, shrink: 0 });
+  for (const c of [yF, yR]) {
+    st.push({ y: c - archR, arch: null, tub: null, shrink: 0 }, { y: c + archR, arch: null, tub: null, shrink: 0 });
+    for (let i = 0; i <= 20; i++) st.push({ y: c - archR * Math.cos((i / 20) * Math.PI), arch: c, tub: null, shrink: 0 });
+  }
+  st.push(...ends);
+  // Tub walls need a pair of stations at the same place: one on the surface, one in the well.
+  for (const t of tubs) for (const y of [t.y0, t.y1]) {
+    const arch = inArch(y, yF) ? yF : inArch(y, yR) ? yR : null;
+    st.push({ y, arch, tub: null, shrink: 0 });
+  }
+  const order = (q: St) => (q.arch !== null && Math.abs(q.y - (q.arch - archR)) < 1e-6 ? 1 : q.arch !== null && Math.abs(q.y - (q.arch + archR)) < 1e-6 ? -1 : 0);
+  st.sort((a, b) => (Math.abs(a.y - b.y) < 1e-6 ? order(a) - order(b) : a.y - b.y));
+  const full: St[] = [];
+  for (const q of st) {
+    const last = full[full.length - 1];
+    if (last && Math.abs(last.y - q.y) < 1e-6 && last.arch === q.arch) continue;
+    const ti = tubs.findIndex((t) => q.y > t.y0 + 1e-6 && q.y < t.y1 - 1e-6);
+    const start = tubs.findIndex((t) => Math.abs(q.y - t.y0) < 1e-6), end = tubs.findIndex((t) => Math.abs(q.y - t.y1) < 1e-6);
+    if (start >= 0) full.push(q, { ...q, tub: start });
+    else if (end >= 0) full.push({ ...q, tub: end }, q);
+    else full.push({ ...q, tub: ti >= 0 ? ti : null });
+  }
+
+  const flareAmt = p.flare + (s.flares ? 0.05 : 0);
+  const ring = (q: St): { pts: V3[]; edge: V3; inner: V3; floorIn: V3; floorC: V3 } => {
+    const { y } = q;
+    const bz = sh.zb(y);
+    const archTop = q.arch === null ? bz : Math.max(bz, archZ + Math.sqrt(Math.max(0, archR * archR - (y - q.arch) ** 2)));
+    const zs = sh.zs(y), lo = Math.min(archTop, zs - 0.05);
+    const ys2 = y < L / 2 ? yF : yR;
+    const flare = (z: number) => { const d = Math.hypot(y - ys2, Math.max(z, archZ) - archZ) - archR; return flareAmt * (1 - smooth(-0.01, s.flares ? 0.1 : 0.17, Math.max(0, d))) * (Math.abs(d) < 0.3 ? 1 : 0) * smooth(sh.sill - 0.02, sh.sill + 0.12, z); };
+    const pts: V3[] = [];
+    for (let i = 0; i < NS; i++) { const z = lerp(lo, zs, (i / (NS - 1)) ** 0.9); pts.push([sh.sideX(y, z) + flare(z), y, z]); }
+    const xs = pts[NS - 1][0], x0 = sh.hw(y) * 0.94;
+    for (let i = 1; i <= NR; i++) { const x = x0 - 0.07 * (1 - Math.cos((i / NR) * (Math.PI / 2))); pts.push([x + (xs - x0) * (1 - i / NR), y, sh.topZ(x, y)]); }
+    const xe = x0 - 0.07;
+    if (q.tub === null) for (let i = 1; i <= NT; i++) { const x = xe * (1 - i / NT); pts.push([x, y, sh.topZ(x, y)]); }
+    else {
+      const t = tubs[q.tub], xt = x0 - Math.max(t.wall, 0.072);
+      pts.push([xt, y, sh.topZ(xt, y)], [xt - 0.01, y, t.z]);
+      for (let i = 1; i <= NT - 2; i++) pts.push([(xt - 0.01) * (1 - i / (NT - 2)), y, t.z]);
+    }
+    if (q.shrink > 0) {
+      const mid = (bz + sh.zt(y)) / 2, k = q.shrink;
+      for (const v of pts) { v[0] *= 1 - 0.045 * k; v[2] = mid + (v[2] - mid) * (1 - 0.1 * k); }
+    }
+    const e = pts[0], xin = Math.max(0.3, sh.track / 2 - sh.tw / 2 - 0.1), ex: V3 = [e[0], y, e[2]];
+    return { pts, edge: ex, inner: [Math.min(xin, e[0] - 0.05), y, e[2]], floorIn: [Math.min(xin, e[0] - 0.05), y, bz], floorC: [0, y, bz] };
+  };
+  const rings = full.map(ring);
+  const W = sh.warp;
+  for (const r of rings) { r.pts = r.pts.map(W); r.edge = W(r.edge); r.inner = W(r.inner); r.floorIn = W(r.floorIn); r.floorC = W(r.floorC); }
+
+  const rocker = (z: number) => z < sh.sill + 0.075;
+  for (let i = 0; i + 1 < rings.length; i++) {
+    const a = rings[i], b = rings[i + 1], tub = full[i].tub !== null && full[i + 1].tub !== null ? tubs[full[i].tub!].mat : null;
+    const wall = (full[i].tub === null) !== (full[i + 1].tub === null) ? tubs[(full[i].tub ?? full[i + 1].tub)!].mat : null;
+    for (let j = 0; j + 1 < a.pts.length; j++) {
+      let m: Mat = 'paint';
+      if (j >= NS + NR) m = tub ?? wall ?? 'paint'; else if (j >= NS + NR - 1 && (tub || wall)) m = 'paint';
+      if (j < NS - 1 && rocker((a.pts[j][2] + b.pts[j + 1][2]) / 2) && s.trimFinish !== 'body') m = 'black';
+      g.quad(m, a.pts[j], b.pts[j], b.pts[j + 1], a.pts[j + 1], true);
+    }
+    g.quad('under', a.inner, b.inner, b.edge, a.edge, true);
+    g.quad('under', a.floorIn, b.floorIn, b.inner, a.inner, true);
+    g.quad('under', a.floorC, b.floorC, b.floorIn, a.floorIn, true);
+  }
+  // Close the nose and tail with horizontal strips.
+  for (const [r, sign] of [[rings[0], -1], [rings[rings.length - 1], 1]] as const) {
+    const N = 10;
+    for (let j = 0; j + 1 < r.pts.length; j++) for (let k = 0; k < N; k++) {
+      const at = (v: V3, t: number): V3 => {
+        const x = v[0] * (1 - t), yy = sign < 0 ? 0 : L;
+        return sh.warp([x, yy, v[2]]);
+      };
+      const a = at(r.pts[j], k / N), b = at(r.pts[j], (k + 1) / N), c = at(r.pts[j + 1], (k + 1) / N), d = at(r.pts[j + 1], k / N);
+      if (sign < 0) g.quad('paint', b, a, d, c, true); else g.quad('paint', a, b, c, d, true);
+    }
+  }
+}
+
+/* ---------- cabin ---------- */
+
+type Col = 'front' | 'A' | 'side' | 'B' | 'C' | 'solid' | 'rear';
+function cabin(s: CarSpec, sh: Shape, g: Soup): void {
+  const { cab, p } = sh, roofMat: Mat = s.twoTone ? 'roof' : 'paint';
+  const cols: Col[] = [], side: number[] = [0];
+  const wP = 0.018, marks = [...p.cab.pillars].sort((a, b) => a - b);
+  const brk: { f: number; c: Col }[] = [{ f: 0.02, c: 'A' }];
+  for (const m of marks) brk.push({ f: m - wP, c: 'side' }, { f: m + wP, c: 'B' });
+  brk.push({ f: 0.965, c: 'side' }, { f: 1, c: 'C' });
+  const sideCols: Col[] = [];
+  let prev = 0;
+  for (const b of brk) {
+    const n = Math.max(1, Math.round((b.f - prev) / 0.1));
+    for (let i = 1; i <= n; i++) {
+      const f = lerp(prev, b.f, i / n); side.push(f);
+      sideCols.push(b.c === 'side' && p.cab.solidFrom && f > p.cab.solidFrom ? 'solid' : b.c);
+    }
+    prev = b.f;
+  }
+  const NF = 7, NC = 4;
+  for (let i = 0; i < NF; i++) cols.push(i === NF - 1 ? 'A' : 'front');
+  for (let i = 0; i < NC; i++) cols.push('A');
+  cols.push(...sideCols);
+  for (let i = 0; i < NC; i++) cols.push('C');
+  for (let i = 0; i < NF; i++) cols.push(i === 0 ? 'C' : 'rear');
+
+  const outline = (yA: number, yD: number, wA: (y: number) => number, bowF: number, bowR: number, rc: number): [number, number][] => {
+    const out: [number, number][] = [], wf = wA(yA + bowF), wr = wA(yD - bowR);
+    const xf = wf - rc, xr = wr - rc;
+    const yf = (x: number) => yA + bowF * (x / wf) ** 2, yr = (x: number) => yD - bowR * (x / wr) ** 2;
+    for (let i = 0; i <= NF; i++) { const x = (i === NF ? 1 : (i / (NF - 1)) * 0.94) * xf; out.push([x, yf(x)]); }
+    const cy = rc * 1.1, y1 = yf(xf) + cy, y2 = yr(xr) - cy;
+    for (let i = 1; i <= NC; i++) { const a = ((i / NC) * Math.PI) / 2; out.push([xf + (wA(y1) - xf) * Math.sin(a), y1 - cy * Math.cos(a)]); }
+    for (let i = 1; i < side.length; i++) { const y = lerp(y1, y2, side[i]); out.push([wA(y), y]); }
+    for (let i = 1; i <= NC; i++) { const a = ((i / NC) * Math.PI) / 2; out.push([xr + (wA(y2) - xr) * Math.cos(a), y2 + cy * Math.sin(a)]); }
+    for (let i = 1; i <= NF; i++) { const x = (i === 1 ? 0.94 : 1 - (i - 1) / (NF - 1) * 1) * xr * (i === 1 ? 1 : 0.94); out.push([i === NF ? 0 : x, yr(x)]); }
+    return out;
+  };
+  const wBase = (y: number) => sh.hw(y) * 0.94 - 0.055;
+  const wTop = (y: number) => Math.min(wBase(y), sh.W / 2 * 0.94 - 0.055) - p.cab.inset * lerp(1, 1.12, smooth(cab.ft, cab.rt, y));
+  const base = outline(cab.fb, cab.rb, wBase, 0.2, 0.1, 0.075), top = outline(cab.ft, cab.rt, wTop, 0.09, 0.06, 0.075);
+  const roofZ = (y: number) => { const t = clamp((y - cab.ft) / (cab.rt - cab.ft), 0, 1); return lerp(cab.zF, cab.zR, t * t) - 0.045; };
+  const levels = [0, 0.05, 0.28, 0.52, 0.76, 0.945, 1];
+  const ring = (t: number): V3[] => base.map(([bx, by], i) => {
+    const [tx, ty] = top[i], bow = Math.sin(Math.PI * t);
+    const z0 = sh.topZ(Math.min(bx, sh.hw(by) * 0.94), by) - 0.02;
+    const k = i <= NF ? 1 - i / NF : i >= base.length - NF - 1 ? (i - (base.length - NF - 1)) / NF : 0;
+    const dir = i <= NF ? -1 : 1;
+    return sh.warp([lerp(bx, tx, t) + 0.028 * bow * (bx / (sh.W / 2)), lerp(by, ty, t) + dir * k * 0.018 * bow, lerp(z0, roofZ(ty), t)]);
+  });
+  const rings = levels.map(ring);
+  const open = !!p.cab.open, blackPillar = s.trimFinish === 'black' || s.trimFinish === 'carbon';
+  for (let l = 0; l + 1 < rings.length; l++) for (let i = 0; i < cols.length; i++) {
+    const c = cols[i], band = l === 0 || l === rings.length - 2;
+    if (open && !(c === 'front' || (c === 'A' && i <= NF + NC))) continue;
+    let m: Mat = 'glass';
+    if (c === 'A') m = blackPillar ? 'black' : roofMat;
+    if (c === 'B') m = p.cab.solidFrom && side[i - NF - NC] > p.cab.solidFrom ? roofMat : 'black';
+    if (c === 'C' || c === 'solid') m = roofMat;
+    if (band) m = l === 0 ? (c === 'solid' ? roofMat : 'trim') : open ? 'trim' : roofMat;
+    if (c === 'front' || c === 'rear') m = band ? (l === 0 ? 'black' : open ? 'black' : roofMat) : 'glass';
+    const a = rings[l][i], b = rings[l][i + 1], d = rings[l + 1][i], e = rings[l + 1][i + 1];
+    g.quad(m, a, b, e, d, true);
+    if (open) g.quad(m === 'glass' ? 'glass' : 'black', a, d, e, b, true);
+  }
+  if (open) return;
+  const last = rings[rings.length - 1], N = 7;
+  for (let i = 0; i < cols.length; i++) for (let k = 0; k < N; k++) {
+    const at = (v: V3, t: number): V3 => {
+      const w = Math.max(0.05, wTop(clamp(v[1], cab.ft, cab.rt))), x = v[0] * (1 - t);
+      const q = (x / w) ** 2, edge = Math.min(1, (v[1] - cab.ft - 0.09 * q) / 0.18, (cab.rt - v[1] - 0.06 * q) / 0.18);
+      if (t === 0) return v;
+      const e2 = Math.sqrt(clamp(edge, 0, 1)), side2 = 1 - Math.min(1, x / w) ** 3;
+      return [x, v[1], v[2] + 0.045 * Math.max(0, side2) * e2];
+    };
+    g.quad(roofMat, at(last[i], k / N), at(last[i + 1], k / N), at(last[i + 1], (k + 1) / N), at(last[i], (k + 1) / N), true);
+  }
+}
+
+/* ---------- things laid onto the finished surface ---------- */
+
+type Off = number | ((u: number, v: number) => number);
+class Detailer {
+  constructor(private g: Soup, private pr: Projector, private sh: Shape) {}
+  hit(dir: Dir, a: number, b: number): Hit | null {
+    if (dir !== 'side' && a < 0) { const h = this.pr.cast(dir, -a, b); return h && { p: [-h.p[0], h.p[1], h.p[2]], n: [-h.n[0], h.n[1], h.n[2]], mat: h.mat }; }
+    return this.pr.cast(dir, a, b);
+  }
+  /** Lay a patch on the bodywork. map goes from the unit square to projection-plane coordinates. */
+  patch(dir: Dir, mat: Mat, map: (u: number, v: number) => [number, number], nu: number, nv: number, off: Off = 0.004, o: { mirror?: boolean; skipGlass?: boolean; jump?: number; straight?: boolean } = {}): void {
+    const { mirror = true, skipGlass = false, jump = 0.14, straight = false } = o;
+    const ax: V3 = dir === 'front' ? [0, -1, 0] : dir === 'rear' ? [0, 1, 0] : dir === 'side' ? [1, 0, 0] : [0, 0, 1];
+    const P: (V3 | null)[][] = [];
+    for (let i = 0; i <= nu; i++) {
+      P.push([]);
+      for (let j = 0; j <= nv; j++) {
+        const u = i / nu, v = j / nv, [a, b] = map(u, v), h = this.hit(dir, a, b);
+        if (!h || (skipGlass && (h.mat === 'glass' || h.mat === 'black' || h.mat === 'interior' || h.mat === 'trim'))) { P[i].push(null); continue; }
+        const d = typeof off === 'number' ? off : off(u, v), n = straight ? ax : h.n;
+        P[i].push([h.p[0] + n[0] * d, h.p[1] + n[1] * d, h.p[2] + n[2] * d]);
+      }
+    }
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+      const a = P[i][j], b = P[i + 1][j], c = P[i + 1][j + 1], d = P[i][j + 1];
+      if (!a || !b || !c || !d) continue;
+      const k = dir === 'side' ? 0 : dir === 'top' ? 2 : 1, ds = [a[k], b[k], c[k], d[k]];
+      if (Math.max(...ds) - Math.min(...ds) > jump) continue;
+      const n = cross(sub(b, a), sub(d, a));
+      if (dot(n, ax) > 0) this.g.quad(mat, a, b, c, d, mirror); else this.g.quad(mat, a, d, c, b, mirror);
+    }
+  }
+  quadMap(c: [number, number][]): (u: number, v: number) => [number, number] {
+    return (u, v) => [lerp(lerp(c[0][0], c[1][0], u), lerp(c[3][0], c[2][0], u), v), lerp(lerp(c[0][1], c[1][1], u), lerp(c[3][1], c[2][1], u), v)];
+  }
+  disc(cx: number, cy: number, r0: number, r1: number, sx = 1): (u: number, v: number) => [number, number] {
+    return (u, v) => { const r = lerp(r0, r1, v), a = u * Math.PI * 2; return [cx + Math.cos(a) * r * sx, cy + Math.sin(a) * r]; };
+  }
+  seam(dir: Dir, pts: [number, number][], w = 0.006): void {
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [a, b] = [pts[i], pts[i + 1]], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy), nx = (-dy / l) * (w / 2), ny = (dx / l) * (w / 2);
+      this.patch(dir, 'black', this.quadMap([[a[0] - nx, a[1] - ny], [b[0] - nx, b[1] - ny], [b[0] + nx, b[1] + ny], [a[0] + nx, a[1] + ny]]), Math.max(2, Math.ceil(l / 0.07)), 1, 0.0015);
+    }
+  }
+  get shape(): Shape { return this.sh; }
+}
+
+function front(s: CarSpec, d: Detailer): void {
+  const sh = d.shape, w = sh.hw(0) * 0.94, z0 = sh.zb(0), z1 = sh.zs(0), h = z1 - z0, Z = (t: number) => z0 + h * t;
+  const lz = s.body === 'offroad' ? 0.72 : 0.77;
+  // headlights
+  if (s.lights === 'round') {
+    const r = Math.min(0.105, h * 0.2), cx = w - r - 0.07;
+    d.patch('front', 'trim', d.disc(cx, Z(lz), r * 0.96, r * 1.2), 28, 2, (_u, v) => 0.006 + 0.014 * Math.sin(Math.PI * v), { jump: 0.3 });
+    d.patch('front', 'headlight', d.disc(cx, Z(lz), 0.0005, r), 28, 4, (_u, v) => 0.006 + 0.016 * (1 - v * v), { jump: 0.3 });
+  } else {
+    const q: [number, number][] = s.lights === 'slim'
+      ? [[w * 0.56, Z(0.76)], [w * 0.965, Z(0.84)], [w * 0.965, Z(0.91)], [w * 0.52, Z(0.82)]]
+      : s.lights === 'block' ? [[w * 0.68, Z(0.58)], [w * 0.965, Z(0.58)], [w * 0.965, Z(0.88)], [w * 0.68, Z(0.88)]]
+        : [[w * 0.6, Z(0.66)], [w * 0.965, Z(0.76)], [w * 0.965, Z(0.92)], [w * 0.52, Z(0.8)]];
+    const cx = q.reduce((a, b) => a + b[0], 0) / 4, cy = q.reduce((a, b) => a + b[1], 0) / 4;
+    const grow = q.map(([x, y]): [number, number] => [x + Math.sign(x - cx) * 0.012, y + Math.sign(y - cy) * 0.012]);
+    d.patch('front', 'black', d.quadMap(grow), 12, 4, 0.003, { jump: 0.4 });
+    d.patch('front', 'headlight', d.quadMap(q), 12, 4, (u, v) => 0.005 + 0.008 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v), { jump: 0.4 });
+    if (s.lights === 'block') for (const k of [0.3, 0.7]) d.patch('front', 'disc', d.disc(lerp(q[0][0], q[1][0], k), cy, 0.0005, Math.min((q[1][0] - q[0][0]) * 0.17, h * 0.1)), 20, 2, 0.015, { jump: 0.4 });
+  }
+  // grille
+  const band = (x: number, a: number, b: number, mat: Mat, off: Off = 0.004, xt = x) => d.patch('front', mat, d.quadMap([[0, Z(a)], [x, Z(a)], [xt, Z(b)], [0, Z(b)]]), 10, 4, off, { jump: 0.4 });
+  const bars = (x: number, a: number, b: number, n: number, mat: Mat, xt = x) => { for (let i = 0; i < n; i++) { const t = lerp(a, b, (i + 0.5) / n); const xx = lerp(x, xt, (i + 0.5) / n) - 0.01; band(xx, t - 0.011, t + 0.011, mat, 0.01); } };
+  const inner = s.lights === 'round' ? w - 0.36 : s.lights === 'block' ? w * 0.64 : w * 0.48;
+  if (s.grille === 'bars') { band(inner * 0.84, 0.5, 0.88, 'trim', 0.004, inner * 0.95); band(inner * 0.84 - 0.015, 0.515, 0.865, 'black', 0.007, inner * 0.95 - 0.015); bars(inner * 0.82, 0.52, 0.86, 5, 'trim', inner * 0.92); }
+  if (s.grille === 'full') {
+    const x = Math.max(inner, 0.4); band(x, 0.5, 0.92, 'trim'); band(x - 0.018, 0.525, 0.895, 'black', 0.007); bars(x - 0.02, 0.53, 0.89, 3, 'trim');
+    d.patch('front', 'trim', d.disc(0, Z(0.71), 0.0005, 0.055), 24, 2, 0.022, { mirror: false });
+  }
+  if (s.grille === 'wide') { band(w * 0.5, 0.2, 0.66, 'black', 0.004, w * 0.42); bars(w * 0.49, 0.24, 0.62, 5, 'black', w * 0.42); d.patch('front', 'trim', d.disc(0, Z(0.78), 0.0005, 0.04), 24, 2, 0.008, { mirror: false }); }
+  if (s.grille === 'slots') for (const k of [0, 1, 2, 3]) {
+    const gap = (inner * 2) / 7.4, c = k * gap;
+    d.patch('front', 'black', d.quadMap([[c - gap * 0.3, Z(0.52)], [c + gap * 0.3, Z(0.52)], [c + gap * 0.3, Z(0.9)], [c - gap * 0.3, Z(0.9)]]), 2, 4, 0.004, { mirror: k > 0 });
+  }
+  if (s.grille === 'none') d.patch('front', 'trim', d.disc(0, Z(0.8), 0.0005, 0.045), 24, 2, 0.008, { mirror: false });
+  // lower intake and corner vents
+  if (s.grille !== 'wide') { band(w * 0.52, 0.08, 0.3, 'black', 0.004, w * 0.48); bars(w * 0.5, 0.1, 0.28, 2, 'black'); }
+  d.patch('front', 'black', d.quadMap([[w * 0.66, Z(0.12)], [w * 0.93, Z(0.14)], [w * 0.93, Z(0.4)], [w * 0.74, Z(0.34)]]), 6, 3, 0.004, { jump: 0.4 });
+  d.patch('front', 'signal', d.quadMap([[w * 0.78, Z(0.43)], [w * 0.95, Z(0.45)], [w * 0.95, Z(0.49)], [w * 0.78, Z(0.46)]]), 5, 1, 0.005, { jump: 0.4 });
+  // splitter lip, or a proper bumper on trucks
+  const tall = s.body === 'pickup' || s.body === 'offroad' || s.body === 'muscle' || s.body === 'van';
+  if (tall) d.patch('front', s.trimFinish === 'body' ? 'paint' : 'trim', (u, v) => [u * w * 0.985, Z(lerp(0.3, 0.47, v))], 16, 6, (_u, v) => 0.012 + 0.05 * Math.sin(Math.PI * clamp(v, 0.02, 0.98)) ** 0.5, { jump: 0.4, straight: true });
+  else d.patch('front', s.trimFinish === 'body' ? 'paint' : 'black', (u, v) => [u * w * 0.96, Z(lerp(0.015, 0.07, v))], 16, 3, (_u, v) => 0.005 + 0.045 * (1 - v), { jump: 0.4, straight: true });
+}
+
+function rear(s: CarSpec, d: Detailer): void {
+  const sh = d.shape, L = sh.L, w = sh.hw(L) * 0.94, z0 = sh.zb(L), z1 = sh.zs(L), h = z1 - z0, Z = (t: number) => z0 + h * t;
+  const lit = (q: [number, number][], mat: Mat = 'taillight') => {
+    const cx = q.reduce((a, b) => a + b[0], 0) / 4, cy = q.reduce((a, b) => a + b[1], 0) / 4;
+    d.patch('rear', 'black', d.quadMap(q.map(([x, y]): [number, number] => [Math.max(0, x + Math.sign(x - cx) * 0.01), y + Math.sign(y - cy) * 0.01])), 10, 4, 0.003, { jump: 0.4 });
+    d.patch('rear', mat, d.quadMap(q), 10, 4, (u, v) => 0.005 + 0.008 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v), { jump: 0.4 });
+  };
+  const box = (x0: number, x1: number, a: number, b: number): [number, number][] => [[x0, Z(a)], [x1, Z(a)], [x1, Z(b)], [x0, Z(b)]];
+  switch (s.tail) {
+    case 'bar': lit(box(0, w * 0.965, 0.8, 0.87)); break;
+    case 'slim': lit([[w * 0.52, Z(0.76)], [w * 0.965, Z(0.72)], [w * 0.965, Z(0.88)], [w * 0.48, Z(0.84)]]); break;
+    case 'block': lit(box(w * 0.58, w * 0.7, 0.62, 0.86)); lit(box(w * 0.73, w * 0.95, 0.62, 0.86)); break;
+    case 'vertical': lit(box(w * 0.83, w * 0.965, 0.5, 0.93)); break;
+    default: {
+      const r = Math.min(0.065, h * 0.15);
+      for (const cx of [w - r - 0.05, w - r * 3.5 - 0.05]) {
+        d.patch('rear', 'trim', d.disc(cx, Z(0.75), r * 0.95, r * 1.18), 24, 2, 0.008, { jump: 0.4 });
+        d.patch('rear', 'taillight', d.disc(cx, Z(0.75), 0.0005, r), 24, 3, (_u, v) => 0.007 + 0.012 * (1 - v * v), { jump: 0.4 });
+      }
+    }
+  }
+  d.patch('rear', 'black', d.quadMap([[0, Z(0.02)], [w * 0.8, Z(0.02)], [w * 0.72, Z(0.25)], [0, Z(0.25)]]), 12, 3, 0.004, { jump: 0.4 });
+  d.patch('rear', 'black', d.quadMap([[0, Z(0.38)], [0.3, Z(0.38)], [0.3, Z(0.62)], [0, Z(0.62)]]), 4, 2, 0.003);
+  d.patch('rear', 'plate', d.quadMap([[0, Z(0.5) - 0.055], [0.26, Z(0.5) - 0.055], [0.26, Z(0.5) + 0.055], [0, Z(0.5) + 0.055]]), 4, 1, 0.008);
+}
+
+function flanks(s: CarSpec, d: Detailer, g: Soup): void {
+  const sh = d.shape, { cab, yF, yR, archR, p } = sh;
+  const zTop = (y: number) => sh.zs(y) - 0.012, zLow = sh.sill + 0.085;
+  const f0 = Math.max(yF + archR + 0.06, cab.fb + 0.16), rEnd = yR - archR - 0.04;
+  const sideY = (f: number) => lerp(cab.fb + 0.33, cab.rb - 0.23, f);
+  const doors: [number, number][] = [];
+  const pil = p.cab.pillars;
+  if (['sedan', 'suv', 'pickup', 'offroad', 'wagon'].includes(p.id) && pil.length) {
+    const m = p.id === 'pickup' ? lerp(f0, cab.rb - 0.05, 0.5) : sideY(pil[0]);
+    doors.push([f0, m], [m + 0.008, p.id === 'pickup' ? cab.rb - 0.06 : Math.max(m + 0.7, Math.min(rEnd + 0.28, cab.rb - 0.1))]);
+  } else doors.push([f0, Math.min(p.id === 'van' ? f0 + 1.0 : rEnd, f0 + 1.35)]);
+  if (p.id === 'van') doors.push([doors[0][1] + 0.02, doors[0][1] + 1.05]);
+  for (const [a, b] of doors) {
+    const end = b > yR - archR; // the rear door edge has to step around the wheel
+    const low: [number, number] = end ? [yR - archR - 0.05, zLow] : [b, zLow];
+    const step: [number, number][] = end ? [low, [yR - archR - 0.04, sh.archZ + 0.02], [b - 0.02, Math.min(zTop(b) - 0.08, sh.archZ + archR + 0.04)]] : [low];
+    d.seam('side', [[a, zTop(a)], [a + 0.01, zLow], ...step, [b, zTop(b)]]);
+    const hy = b - 0.2, hz = zTop(hy) - 0.1;
+    d.patch('side', s.trimFinish === 'body' ? 'paint' : 'trim', d.quadMap([[hy - 0.1, hz], [hy + 0.09, hz], [hy + 0.09, hz + 0.022], [hy - 0.1, hz + 0.022]]), 6, 4, (u, v) => 0.004 + 0.028 * Math.sin(Math.PI * u) ** 0.4 * Math.sin(Math.PI * v) ** 0.5);
+  }
+  if (s.skirts) d.patch('side', s.trimFinish === 'body' ? 'paint' : 'black', d.quadMap([[yF + archR + 0.02, sh.sill + 0.005], [rEnd + 0.02, sh.sill + 0.005], [rEnd + 0.02, sh.sill + 0.08], [yF + archR + 0.02, sh.sill + 0.08]]), 20, 4, (_u, v) => 0.004 + 0.05 * (1 - v) ** 0.7);
+  if (s.flares) for (const c of [yF, yR]) {
+    d.patch('side', s.trimFinish === 'body' ? 'paint' : 'black', (u, v) => { const a = Math.PI * lerp(0.0, 1, u), r = archR + lerp(0.006, 0.085, v); return [c - Math.cos(a) * r, sh.archZ + Math.sin(a) * r]; }, 30, 4, (_u, v) => 0.006 + 0.032 * Math.sin(Math.PI * clamp(v, 0.02, 0.98)) ** 0.5, { jump: 0.3, straight: true });
+  }
+  if (s.stripes === 'side') d.patch('side', 'accent', (u, v) => { const y = lerp(0.3, sh.L - 0.25, u); return [y, zTop(y) - lerp(0.2, 0.13, v)]; }, 70, 2, 0.003);
+  if (s.stripes === 'rocker') for (const [a, b] of [[0.09, 0.15], [0.17, 0.185]]) d.patch('side', 'accent', (u, v) => [lerp(yF + archR + 0.03, rEnd + 0.01, u), sh.sill + lerp(a, b, v)], 40, 1, 0.003);
+  // fuel flap
+  d.seam('side', Array.from({ length: 13 }, (_, i) => [yR + 0.16 + 0.062 * Math.cos((i / 12) * Math.PI * 2), zTop(yR) - 0.13 + 0.062 * Math.sin((i / 12) * Math.PI * 2)] as [number, number]), 0.005);
+  // mirrors
+  const my = cab.fb + 0.42, mz = sh.zs(my) + 0.1, mx = sh.hw(my) * 0.94 + 0.07, big = sh.H > 1.6 ? 1.3 : 1;
+  const C: V3 = [mx + 0.02, my, mz], rings: V3[][] = [];
+  for (let i = 0; i <= 6; i++) { const t = i / 6, r = Math.sqrt(1 - (1 - t * 0.999) ** 2.4); rings.push(Array.from({ length: 16 }, (_, k): V3 => { const a = (k / 16) * Math.PI * 2; return [C[0] + Math.cos(a) * 0.1 * big * r, C[1] - 0.07 + 0.1 * t, C[2] + Math.sin(a) * 0.062 * big * r]; })); }
+  for (let i = 0; i < 6; i++) for (let k = 0; k < 16; k++) { const n = (k + 1) % 16; g.quad(s.twoTone ? 'roof' : 'paint', rings[i][k], rings[i][n], rings[i + 1][n], rings[i + 1][k], true); }
+  for (let k = 1; k < 15; k++) g.tri('disc', rings[6][0], rings[6][k + 1], rings[6][k], true), g.tri('black', rings[0][0], rings[0][k], rings[0][k + 1], true);
+  const mf = rings[6]; for (let k = 1; k < 15; k++) g.tri('disc', mf[0], mf[k], mf[k + 1], true);
+  g.tube('black', [[mx - 0.03, my - 0.01, mz - 0.03], [mx - 0.17, my + 0.02, mz - 0.11]], 0.016, 8, true);
+}
+
+function deck(s: CarSpec, d: Detailer, g: Soup): void {
+  const sh = d.shape, { cab, L, p } = sh, hoodEnd = cab.fb - 0.02;
+  // hood and trunk shut lines
+  const hx = (y: number) => sh.hw(y) * 0.94 - 0.1, y0 = Math.min(0.3, hoodEnd * 0.3);
+  if (hoodEnd > 0.7) d.seam('top', [[0.001, y0], [hx(y0) * 0.55, y0 + 0.02], [hx(y0) - 0.04, y0 + 0.11], [hx(hoodEnd * 0.6), hoodEnd * 0.6], [hx(hoodEnd) - 0.02, hoodEnd + 0.14]]);
+  if (!p.bed && L - cab.rb > 0.28) d.seam('top', [[hx(cab.rb) - 0.03, cab.rb - 0.1], [hx(L - 0.25) - 0.03, L - 0.2]]);
+  const strip = (x0: number, x1: number, mirror: boolean) => d.patch('top', 'accent', (u, v) => [lerp(x0, x1, v), lerp(0.02, L - 0.02, u)], 120, 2, 0.003, { mirror, skipGlass: true, jump: 0.1 });
+  if (s.stripes === 'dual') strip(0.06, 0.25, true);
+  if (s.stripes === 'single') strip(-0.24, 0.24, false);
+  if (s.stripes === 'offset') { strip(0.18, 0.42, false); strip(0.45, 0.475, false); }
+  // stripes carry down the nose and tail
+  for (const dir of ['front', 'rear'] as const) {
+    const y = dir === 'front' ? 0 : L, a = sh.zs(y) - 0.02, b = sh.zt(y) + 0.02;
+    const fl = (x0: number, x1: number, mirror: boolean) => d.patch(dir, 'accent', (u, v) => [lerp(x0, x1, u), lerp(a - 0.06, b, v)], 3, 6, 0.0025, { mirror, jump: 0.3 });
+    if (s.stripes === 'dual') fl(0.06, 0.25, true); else if (s.stripes === 'single') fl(-0.24, 0.24, false); else if (s.stripes === 'offset') fl(0.18, 0.42, false);
+  }
+  const hm = hoodEnd * 0.62, hl = Math.min(0.62, hoodEnd * 0.5), hoodMat: Mat = s.stripes === 'single' || s.stripes === 'dual' ? 'accent' : 'paint';
+  if (s.hood === 'scoop') {
+    const sw = 0.25, sy = hm - hl / 2, H = 0.085;
+    d.patch('top', hoodMat === 'accent' ? 'paint' : hoodMat, (u, v) => [u * sw, sy + v * hl], 8, 12, (u, v) => 0.002 + H * (1 - u ** 6) * (1 - v) ** 0.8);
+    for (let i = 0; i < 8; i++) {
+      const x = (k: number) => (k / 8) * sw, a = d.hit('top', x(i), sy), b = d.hit('top', x(i + 1), sy);
+      if (a && b) { const t = (k: number) => 0.002 + H * (1 - (k / 8) ** 6); g.quad('black', [b.p[0], sy, b.p[2]], [a.p[0], sy, a.p[2]], [a.p[0], sy, a.p[2] + t(i)], [b.p[0], sy, b.p[2] + t(i + 1)], true); }
+    }
+  }
+  if (s.hood === 'bulge') d.patch('top', 'paint', (u, v) => [u * 0.34, lerp(y0 + 0.08, hoodEnd + 0.05, v)], 10, 14, (u, v) => 0.001 + 0.045 * (1 - smooth(0.5, 1, u)) * smooth(0, 0.3, v));
+  if (s.hood === 'vents') for (let i = 0; i < 4; i++) { const y = hm - 0.05 + i * 0.065; d.patch('top', 'black', d.quadMap([[0.3, y], [0.5, y + 0.03], [0.5, y + 0.065], [0.3, y + 0.035]]), 5, 2, (_u, v) => 0.003 + 0.008 * v); }
+
+  const spoilMat: Mat = s.trimFinish === 'carbon' || s.trimFinish === 'black' ? 'black' : 'paint';
+  const tailW = sh.hw(L - 0.1) * 0.94;
+  const wagonBack = L - cab.rt < 0.75;
+  const spoiler = s.spoiler === 'roof' && !wagonBack ? 'duck' : (s.spoiler === 'duck' || s.spoiler === 'lip') && wagonBack ? 'roof' : s.spoiler;
+  if (spoiler === 'lip' || spoiler === 'duck') {
+    const H = spoiler === 'lip' ? 0.03 : 0.085, D = spoiler === 'lip' ? 0.12 : 0.24;
+    d.patch('top', 'paint', (u, v) => [u * (tailW - 0.05), L - 0.09 - p.sweepR * u ** 2.4 * 0.9 - D * (1 - v)], 14, 8, (u, v) => 0.002 + H * v ** 1.6 * (1 - u ** 8), { jump: 0.3, straight: true });
+    for (let i = 0; i < 14; i++) {
+      const at = (k: number, up: boolean): V3 | null => { const u = k / 14, y = L - 0.09 - p.sweepR * u ** 2.4 * 0.9, h = d.hit('top', u * (tailW - 0.05), y); return h && [h.p[0], y, h.p[2] + (up ? 0.002 + H * (1 - u ** 8) : -0.01)]; };
+      const a = at(i, false), b = at(i + 1, false), c = at(i + 1, true), e = at(i, true);
+      if (a && b && c && e) g.quad('black', b, a, e, c, true);
+    }
+  }
+  if (spoiler === 'roof') {
+    const y = cab.rt, z = cab.zR - 0.005, w = tailW - p.cab.inset - 0.12;
+    g.box(spoilMat === 'black' && s.twoTone ? 'roof' : spoilMat, [0, y + 0.035, z - 0.03], [w * 2, 0.23, 0.03], { rotX: -0.08, taper: 0.97 });
+  }
+  if (spoiler === 'wing') {
+    const back = p.bed ? L - 0.25 : L - 0.14, z0 = wagonBack ? cab.zR : sh.zt(back), y = wagonBack ? cab.rt - 0.02 : back, z = z0 + (wagonBack ? 0.14 : 0.27), w = sh.W * (wagonBack ? 0.68 : 0.86);
+    const foil: [number, number][] = [[-0.13, 0], [-0.1, 0.016], [-0.02, 0.022], [0.13, 0.045], [0.14, 0.04], [0.02, 0.004], [-0.1, -0.01]];
+    for (let i = 0; i < foil.length; i++) { const a = foil[i], b = foil[(i + 1) % foil.length]; g.quad(spoilMat, [-w / 2, y + a[0], z + a[1]], [w / 2, y + a[0], z + a[1]], [w / 2, y + b[0], z + b[1]], [-w / 2, y + b[0], z + b[1]]); }
+    g.box(spoilMat === 'black' ? 'accent' : 'black', [w / 2, y + 0.01, z + 0.005], [0.012, 0.32, 0.13], { mirror: true });
+    g.box('black', [w * 0.3, y, (z0 + z) / 2 - 0.02], [0.016, 0.13, z - z0 + 0.05], { mirror: true, taper: 0.7 });
+  }
+  if (s.rack && !p.cab.open) {
+    const a = cab.ft + 0.22, b = cab.rt - 0.16, x = sh.hw((a + b) / 2) * 0.94 - 0.055 - p.cab.inset - 0.07, z = (t: number) => lerp(cab.zF, cab.zR, t * t) + 0.045;
+    const mid = (a + b) / 2;
+    g.tube('trim', [[x, a, z(0) - 0.05], [x, a + 0.07, z(0.05)], [x, mid, z(0.5)], [x, b - 0.07, z(0.95)], [x, b, z(1) - 0.05]], 0.014, 8, true);
+    for (const t of b - a > 0.6 ? [0.2, 0.8] : [0.5]) g.tube('black', [[-x, lerp(a, b, t), z(t) + 0.008], [x, lerp(a, b, t), z(t) + 0.008]], 0.013, 8);
+  }
+  if (s.lightbar && !p.cab.open) {
+    const y = cab.ft + 0.13, z = cab.zF + 0.035;
+    g.box('black', [0, y + 0.02, z], [1.04, 0.05, 0.062]);
+    for (let i = 0; i < 6; i++) g.box('headlight', [-0.425 + i * 0.17, y - 0.008, z], [0.14, 0.012, 0.042]);
+    g.box('black', [0.44, y + 0.02, z - 0.035], [0.03, 0.03, 0.05], { mirror: true });
+  }
+}
+
+function extras(s: CarSpec, d: Detailer, g: Soup): void {
+  const sh = d.shape, { L, p } = sh;
+  if (s.bullbar) {
+    const z = (t: number) => lerp(sh.zb(0), sh.zs(0), t), y = Math.min(0, sh.warp([0, 0, sh.zb(0)])[1]) - 0.085, x = 0.42;
+    g.tube('black', [[-x, y + 0.1, z(0.2)], [-x, y, z(0.34)], [-x * 0.9, y, z(0.98)], [x * 0.9, y, z(0.98)], [x, y, z(0.34)], [x, y + 0.1, z(0.2)]], 0.026, 10);
+    for (const t of [0.45, 0.7]) g.tube('black', [[-x * 0.97, y, z(t)], [x * 0.97, y, z(t)]], 0.018, 8);
+  }
+  if (s.spare && !p.bed && L - sh.cab.rb < 0.5) {
+    const c: V3 = [0, 0, 0], w = buildWheel(s, c, sh.R * 0.96, sh.tw * 0.85, 1, 0.6);
+    const zc = lerp(sh.sill, sh.zs(L), 0.86), yc = L + sh.tw * 0.45;
+    for (const soup of [w.tire, w.rim]) for (const [m, t] of soup.tris) for (let i = 0; i < t.length; i += 9) {
+      const P = (k: number): V3 => [-t[i + k + 1], yc + t[i + k], zc + t[i + k + 2]]; // turn the axle to point backwards
+      g.tri(m, P(0), P(3), P(6));
+    }
+    g.box('black', [0, L + 0.02, zc], [0.2, 0.1, 0.2]);
+  }
+  // exhaust
+  if (!s.engine.startsWith('ev')) {
+    const z = sh.zb(L) + 0.05, w = sh.hw(L) * 0.94, r = 0.045;
+    const at = s.exhaust === 'quad' ? [w * 0.55, w * 0.55 + 0.1] : s.exhaust === 'center' ? [0.055] : s.exhaust === 'single' ? [-w * 0.55] : [w * 0.58];
+    for (const x of at) {
+      const y = sh.warp([x, L, z])[1] + 0.025, mirror = s.exhaust !== 'single', seg = 18;
+      const ring = (yy: number, rr: number) => Array.from({ length: seg }, (_, k): V3 => { const a = (k / seg) * Math.PI * 2; return [x + Math.cos(a) * rr, yy, z + Math.sin(a) * rr]; });
+      const R = [ring(y - 0.16, r), ring(y, r), ring(y + 0.003, r - 0.005), ring(y - 0.07, r - 0.008)];
+      for (let i = 0; i < 3; i++) for (let k = 0; k < seg; k++) { const n = (k + 1) % seg; g.quad(i === 2 ? 'black' : 'exhaust', R[i][n], R[i][k], R[i + 1][k], R[i + 1][n], mirror); }
+      for (let k = 1; k + 1 < seg; k++) g.tri('black', R[3][0], R[3][k + 1], R[3][k], mirror);
+    }
+  }
+}
+
+function cockpit(sh: Shape, g: Soup): void {
+  const { tub, cab, p } = sh, w = sh.hw(tub.y0) * 0.94 - tub.wall - 0.02, belt = Math.min(sh.zs(tub.y0), sh.zs(tub.y1));
+  g.box('interior', [0, tub.y0 + 0.16, (tub.z + belt) / 2 + 0.03], [w * 2, 0.34, belt - tub.z - 0.02], { taper: 0.94 });
+  g.box('black', [w * 0.45, tub.y0 + 0.24, belt + 0.03], [0.34, 0.14, 0.07], { taper: 0.8 });
+  const sx = clamp(w * 0.5, 0.28, 0.42), seatZ = Math.min(tub.z + 0.17, belt - 0.42), roofAt = (y: number) => (y < cab.rt ? cab.zR : lerp(cab.zR, belt, clamp((y - cab.rt) / (cab.rb - cab.rt), 0, 1)));
+  const roomy = tub.y1 - tub.y0;
+  const rows = p.rows === 2 && roomy > 1.75 ? [0.95, roomy - 0.34] : [Math.min(0.95, roomy - 0.25)];
+  rows.forEach((o, r) => {
+    const y = tub.y0 + o, headZ = Math.min((p.cab.open ? belt + 0.3 : roofAt(y + 0.25)) - 0.2, seatZ + 0.62);
+    const seat = (x: number, wd: number, mirror: boolean) => {
+      g.box('seat', [x, y - 0.22, seatZ], [wd, 0.5, 0.15], { mirror, taper: 0.92, rotX: -0.08 });
+      g.box('seat', [x, y + 0.08, (seatZ + headZ) / 2], [wd, 0.13, headZ - seatZ], { mirror, taper: 0.85, rotX: -0.2 });
+      g.box('seat', [x, y + 0.15, headZ + 0.05], [0.24, 0.08, 0.14], { mirror, taper: 0.8, rotX: -0.12 });
+      if (p.id !== 'van') g.box('accent', [x, y + 0.008, (seatZ + headZ) / 2 + 0.01], [0.05, 0.13, (headZ - seatZ) * 0.9], { mirror, rotX: -0.2 });
+    };
+    if (r === 0) seat(sx, 0.46, true); else seat(sx, 0.52, true);
+  });
+  g.box('interior', [0, tub.y0 + 0.7, tub.z + 0.12], [0.2, 0.9, 0.24], { taper: 0.9 });
+  // steering wheel
+  const c: V3 = [sx, tub.y0 + 0.46, belt - 0.02], pts: V3[] = [];
+  for (let i = 0; i <= 24; i++) { const a = (i / 24) * Math.PI * 2; pts.push([c[0] + Math.cos(a) * 0.17, c[1] + Math.sin(a) * 0.17 * 0.36, c[2] + Math.sin(a) * 0.17 * 0.93]); }
+  g.tube('black', pts, 0.015, 8);
+  g.tube('black', [[c[0] - 0.16, c[1], c[2]], [c[0] + 0.16, c[1], c[2]]], 0.014, 6);
+  g.tube('black', [c, [c[0], c[1] - 0.25, c[2] - 0.08]], 0.028, 8);
+}
+
+/** Wheels only change with a few settings, so dragging a body slider can reuse the last pair. */
+const wheelCache = new Map<1 | -1, { key: string; w: Record<'tire' | 'rim' | 'brake', Mesh[]> }>();
+function wheelMeshes(s: CarSpec, R: number, tw: number, side: 1 | -1, detail: number): Record<'tire' | 'rim' | 'brake', Mesh[]> {
+  const key = [s.rim, s.rimSize, s.tire, R, tw, detail].join(), hit = wheelCache.get(side);
+  if (hit?.key === key) return hit.w;
+  const b = buildWheel(s, [0, 0, 0], R, tw, side, detail), w = { tire: b.tire.build(50), rim: b.rim.build(32), brake: b.brake.build(40) };
+  wheelCache.set(side, { key, w });
+  return w;
+}
+function moved(m: Mesh, c: V3): Mesh {
+  const position = new Float32Array(m.position.length);
+  for (let i = 0; i < position.length; i++) position[i] = m.position[i] + c[i % 3];
+  return { ...m, position };
+}
+
+export function buildCar(s: CarSpec, detail = 1): CarModel {
+  const sh = shapeOf(s), body = new Soup();
+  lowerBody(s, sh, body);
+  cabin(s, sh, body);
+  const d = new Detailer(body, new Projector(body), sh);
+  front(s, d); rear(s, d); flanks(s, d, body); deck(s, d, body); extras(s, d, body); cockpit(sh, body);
+  for (const t of body.tris.values()) for (let i = 0; i < t.length; i += 3) { t[i + 1] -= sh.y0; t[i + 2] += sh.lift; }
+  const x = sh.track / 2;
+  const wheels = {
+    FL: [x, sh.yF - sh.y0, sh.R] as V3, FR: [-x, sh.yF - sh.y0, sh.R] as V3, RL: [x, sh.yR - sh.y0, sh.R] as V3, RR: [-x, sh.yR - sh.y0, sh.R] as V3,
+  };
+  const parts: CarModel['parts'] = [{ id: 'body', meshes: body.build() }];
+  for (const k of ['FL', 'FR', 'RL', 'RR'] as const) {
+    const w = wheelMeshes(s, sh.R, sh.tw, k[1] === 'L' ? 1 : -1, detail);
+    for (const q of ['tire', 'rim', 'brake'] as const) parts.push({ id: `${q}_${k}`, meshes: w[q].map((m) => moved(m, wheels[k])) });
+  }
+  return { shape: sh, parts, wheels };
+}
