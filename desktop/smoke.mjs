@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import { _electron } from 'playwright-core';
+import { localGarage } from '../server/local.mjs';
 
 const [mode, exe, feed] = process.argv.slice(2), { version } = JSON.parse(readFileSync(join(import.meta.dirname, '../package.json'), 'utf8'));
 const local = mkdtempSync(join(tmpdir(), 'localappdata-')), errors = [];
@@ -22,6 +23,21 @@ const launch = async () => {
 const about = async (page) => { await page.getByLabel('Garage').click(); await page.locator('summary').click(); return (await page.locator('.about').innerText()).replace(/\s+/g, ' '); };
 const processes = () => process.platform !== 'win32' ? '' : execFileSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='OwensCarDesigner.exe'\" | ForEach-Object { '{0} parent {1} {2}' -f $_.ProcessId, $_.ParentProcessId, ([regex]::Match($_.CommandLine, '--type=[a-z-]+|--utility-sub-type=\S+').Value) }"]).toString().trim().replace(/\r?\n/g, ' | ');
 const send = (page) => page.locator('#go .go').click();
+
+/** The app talks to the online garage's real address, so its security rules are tested too. The answers come from the same worker, run here. */
+async function linkTest(page) {
+  const garage = localGarage(), call = async (path, body, token = '') => (await garage.fetch(`http://x${path}`, { method: 'POST', body: JSON.stringify(body), headers: { authorization: `Bearer ${token}` } })).json();
+  await page.route('https://owens-car-garage.*/**', async (route) => { const q = route.request(), a = await garage.fetch(q.url(), { method: q.method(), headers: q.headers(), ...(q.postData() ? { body: q.postData() } : {}) }); await route.fulfill({ status: a.status, headers: Object.fromEntries(a.headers), body: await a.text() }); });
+  const phone = (await call('/new', {})).token, { code } = await call('/code', {}, phone);
+  await page.getByLabel('Garage').click(); await page.getByRole('button', { name: 'Link devices' }).click();
+  await page.getByLabel('Code from the other device').fill(code.toLowerCase()); await page.getByRole('button', { name: 'Link', exact: true }).click(); await page.getByText('Linked: your 2 devices share these cars.').waitFor();
+  const car = (id, name, tune) => ({ id, updated: Date.now(), data: JSON.stringify({ spec: { body: 'sedan', name, tune }, pic: '', at: Date.now() }) });
+  await call('/sync', { since: 0, changes: [car('phone-car-1', 'Phone Car', 1), car('phone-car-2', 'Phone Car', 1.5)] }, phone);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus'))); // as when the player comes back to the app
+  for (const name of ['Phone Car V1', 'Phone Car V2']) await page.getByRole('button', { name, exact: true }).waitFor();
+  await page.screenshot({ path: 'smoke-garage.png' }); await page.getByRole('button', { name: 'Devices' }).click(); await page.getByRole('button', { name: 'Unlink this device' }).click();
+  await page.getByRole('button', { name: 'Link devices' }).waitFor(); await page.getByLabel('Close').click(); await page.unroute('https://owens-car-garage.*/**');
+}
 
 async function appTest() {
   const { app, page } = await launch();
@@ -44,6 +60,7 @@ async function appTest() {
     await send(page); await page.getByText('Close the game and send it again').waitFor(); await done;
     await send(page); await page.getByText('Smoke Test is in BeamNG.drive').waitFor(); await page.getByLabel('Close').click();
   }
+  await linkTest(page);
   const info = await about(page); console.log(info); assert.match(info, /Windows app/); if (exe) assert.ok(info.includes(version));
   await page.getByLabel('Close').click();
 

@@ -84,7 +84,7 @@ export function makeVariant(body: string, id: string): CarSpec {
 
 const AUTO = new Set(BODIES.flatMap((p) => V.map((v) => v.name(p.name))));
 /** A name the person typed is theirs; one we made up follows the car. */
-const nameFor = (s: CarSpec, made: string) => (AUTO.has(s.name) ? made : s.name);
+const nameFor = (s: CarSpec, made: string) => (AUTO.has(s.name.replace(/ V\d{1,3}$/, '')) ? made : s.name);
 
 /** Swap the body but keep the paint, which is the part people are attached to. A livery stays with its variant. */
 export function changeBody(s: CarSpec, id: string): CarSpec {

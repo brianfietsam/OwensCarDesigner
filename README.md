@@ -30,6 +30,12 @@ Download [Owens-Car-Designer-Setup.exe](https://github.com/brianfietsam/OwensCar
 
 If the app crashes it restarts itself and keeps your car. **Garage, About, Save problem report** writes one zip with the log, crash files, PC details and what Windows recorded about earlier crashes. Nothing is sent anywhere.
 
+## One garage on all your devices
+
+Open the **Garage**, press **Link devices** and then **Show a code** on one device, and type that code on the other. You do this once. From then on cars saved on the phone show up in the Windows app by themselves, and the other way around. There is no account or password.
+
+Saving a second car under the same name makes them V1 and V2.
+
 ## Use it in a browser or on a phone
 
 Open the site and press the install button at the top (Chrome or Edge, on Android or a PC). On an iPhone or iPad, use Share, then Add to Home Screen. The app then works without internet.
@@ -54,12 +60,21 @@ cd desktop && npm install && npm start # the Windows app, after npm run build
 | `src/render` | Makes the preview look like a photo: surroundings, floor, paint, camera |
 | `src/beamng` | Writes the mod: soft-body structure, powertrain, mesh, materials, zip. `trailer.ts` does trailers; `kit.ts` and `tables.ts` are shared |
 | `src/ui` | 3D showroom and controls |
+| `server` | The online garage that linked devices share |
 | `desktop` | The Windows app: finds BeamNG, writes the mod, updates itself |
 | `pwa` | Offline copy and updates: the service worker and the build step that lists its files |
 | `test/softbody.ts` | Small physics simulator that loads the exported file and checks the car stands, steers and survives a drop |
 | `test/rolling.ts` | Builds the wheels ring by ring, rolls the car at 108 km/h and checks that they do not wobble. It can also tow a trailer |
 
 Exported cars are self-contained and use none of BeamNG's own parts except its engine sounds. The simulator is a stand-in, not the game: handling still needs a check in BeamNG.drive itself.
+
+## Online garage
+
+`server/worker.mjs` is a Cloudflare Worker named `owens-car-garage`, with a D1 database of the same name bound as `DB` and the tables in `server/schema.sql`. Merging does not deploy it. After changing it, build it with `npm run -s garage:build` and upload the output to Cloudflare, before releasing an app that needs the change. Keep old apps working: installed ones update later.
+
+To try it on your own computer, run `npm run garage`, then `VITE_GARAGE_URL=http://localhost:8787 npm run dev`. The browser stores one garage per address, so use a second browser as the other device.
+
+It stores saved cars, hashed device tokens and, for up to a day or so, the network addresses that asked to link. A garage is deleted when its last device unlinks.
 
 ## Releases
 
