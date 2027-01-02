@@ -85,13 +85,9 @@ export function tidy(all: Saved[], now = Date.now()): Saved[] {
 }
 
 /* ---------- the online garage ---------- */
-const MAX_DATA = 60_000;
-export function outgoing(all: Saved[], max: number): Change[] {
-  return all.filter((c) => c.dirty).slice(0, max).map((c) => {
-    const pack = (pic: string) => JSON.stringify({ spec: c.spec, pic, at: c.at, ...(c.ver ? { ver: c.ver } : {}) }), full = pack(c.pic);
-    return { id: c.id, updated: c.upd, data: c.gone ? null : full.length > MAX_DATA ? pack('') : full };
-  });
-}
+/** Pictures stay on this device. The others draw their own. */
+export const outgoing = (all: Saved[], max: number): Change[] => all.filter((c) => c.dirty).slice(0, max)
+  .map((c) => ({ id: c.id, updated: c.upd, data: c.gone ? null : JSON.stringify({ spec: c.spec, at: c.at, ...(c.ver ? { ver: c.ver } : {}) }) }));
 /** Brings the answer of the online garage into this one. `added` counts cars that were not here before. */
 export function takeIn(all: Saved[], sent: Change[], got: Change[], now = Date.now()): { all: Saved[]; added: number } {
   const told = new Map(sent.map((c) => [c.id, c.updated])), out = new Map(all.map((c) => [c.id, c.dirty && told.get(c.id) === c.upd ? { ...c, dirty: false } : c]));
@@ -100,7 +96,8 @@ export function takeIn(all: Saved[], sent: Change[], got: Change[], now = Date.n
     const mine = out.get(g.id); if (mine && mine.upd > g.updated) continue;
     if (g.data === null) { out.delete(g.id); continue; }
     let d: unknown; try { d = JSON.parse(g.data); } catch { continue; }
-    const [c] = readGarage([{ ...(d as object), id: g.id, upd: g.updated, dirty: false, gone: false }], now); if (!c) continue;
+    const [c] = readGarage([{ ...(d as object), id: g.id, pic: '', upd: g.updated, dirty: false, gone: false }], now); if (!c) continue;
+    if (mine && same(mine.spec, c.spec)) c.pic = mine.pic;
     if (!mine || mine.gone) added++;
     out.set(g.id, c);
   }

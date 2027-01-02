@@ -251,16 +251,25 @@ export class Viewer {
   }
 
   /** Render a still, used for garage thumbnails and the vehicle picture in BeamNG. */
-  snapshot(w: number, h: number): string {
+  snapshot(w: number, h: number, quick = false): string {
     const r = this.renderer, size = r.getSize(new THREE.Vector2()), pr = r.getPixelRatio(), p = this.cam.position.clone(), t = this.ctl.target.clone(), a = this.cam.aspect, goal = this.goal;
     r.setPixelRatio(1); r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
     this.look('hero', true); this.cam.lookAt(this.ctl.target);
     this.still = 0; this.expose(true);
-    while (!this.photo.done) { this.still++; this.expose(false); }
+    while (!quick && !this.photo.done) { this.still++; this.expose(false); }
     const url = r.domElement.toDataURL('image/jpeg', 0.9);
     r.setPixelRatio(pr); r.setSize(size.x, size.y); this.cam.aspect = a; this.cam.updateProjectionMatrix();
     this.cam.position.copy(p); this.ctl.target.copy(t); this.ctl.update(); this.goal = goal; this.dirty = true;
     this.frame();
+    return url;
+  }
+  /** A quick still of another car. Nothing of it reaches the screen, because the open car is back before the browser paints. */
+  thumb(other: CarSpec, open: CarSpec, w: number, h: number): string {
+    const p = this.cam.position.clone(), t = this.ctl.target.clone(), goal = this.goal, bump = this.bump;
+    this.update(other, true); this.bump = 0; this.car.scale.set(1, 1, 1); this.car.position.y = 0;
+    const url = this.snapshot(w, h, true);
+    this.update(open, true); this.cam.position.copy(p); this.ctl.target.copy(t); this.ctl.update(); this.goal = goal; this.bump = bump;
+    this.dirty = true; this.frame(); this.drew = false; // a pause like this is not a slow graphics card
     return url;
   }
 }
