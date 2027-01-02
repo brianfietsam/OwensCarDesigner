@@ -2,7 +2,7 @@ import { presetById, type BodyPreset, type Curve } from '../model/presets';
 import { tireRadius } from '../model/perf';
 import type { CarSpec } from '../model/spec';
 import { crazyPlace, type Axle } from './crazy';
-import { clamp, curve, lerp, smooth, type V3 } from './mesh';
+import { clamp, curve, smooth, type V3 } from './mesh';
 
 /** The analytic shape of a car: the preview mesh and the physics skeleton are both sampled from this. */
 export interface Shape {
@@ -28,6 +28,10 @@ export interface Shape {
   axles: Record<'F' | 'R', Axle>;
 }
 
+/** Half-width of the flank from the sill (0) to the shoulder (1): tucked under, full at the hip, with a crease where it turns in. */
+const CREASE = 0.79;
+const FLANK = curve([[0, 0.94], [0.1, 0.962], [0.3, 0.979], [0.55, 0.995], [CREASE - 0.03, 1], [CREASE + 0.025, 0.993], [0.9, 0.972], [1, 0.94]]);
+
 export function shapeOf(s: CarSpec): Shape {
   const p = presetById(s.body);
   const W = p.W * s.width, wb = p.wb * s.wheelbase * s.length;
@@ -52,7 +56,7 @@ export function shapeOf(s: CarSpec): Shape {
   const archZ = p.R, archR = Math.max(p.R + 0.045, R + 0.035) + (s.flares ? 0.02 : 0);
   const sideX = (y: number, z: number) => {
     const h = clamp((z - sill) / (zs0(y) - sill), 0, 1);
-    const k = h < 0.5 ? lerp(0.945, 1, Math.sin((h / 0.5) * (Math.PI / 2))) : h < 0.74 ? lerp(1, 0.988, (h - 0.5) / 0.24) : lerp(0.988, 0.94, (h - 0.74) / 0.26);
+    const k = FLANK(h);
     return hw(y) * k;
   };
   const topZ = (x: number, y: number) => {
@@ -67,7 +71,9 @@ export function shapeOf(s: CarSpec): Shape {
   const warp = ([x, y, z]: V3): V3 => {
     const a = 1 - smooth(0, fall, y), b = smooth(L - fallR, L, y), q = (Math.abs(x) / (W / 2)) ** 2.4;
     const sf = Math.min(p.sweepF, fall * 0.55), sr = Math.min(p.sweepR, fallR * 0.55);
-    return [x, y + a * (sf * q + p.lean * (z - zmid) * 0.5) - b * (sr * q + 0.06 * (z - zmid)), z];
+    // The bumpers stand proud of the grille and the lights, and tuck back towards the road.
+    const u = clamp((z - sill) / (zmid * 2 - 2 * sill), 0, 1.1), bump = 0.03 * Math.exp(-(((u - 0.36) / 0.17) ** 2)) - 0.055 * (1 - smooth(0, 0.3, u)), fa = a * a * a, ra = b * b * b;
+    return [x, y + a * (sf * q + p.lean * (z - zmid) * 0.5) - b * (sr * q + 0.06 * (z - zmid)) - (fa - ra * 0.8) * bump, z];
   };
   const c = p.cab;
   const cab = { fb: fy(c.fb), ft: fy(c.ft), rt: fy(c.rt), rb: fy(c.rb), zF: H, zR: sill + (H - sill) * (c.zR ?? 1) };

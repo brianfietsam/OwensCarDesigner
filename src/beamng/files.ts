@@ -2,6 +2,7 @@ import { zlibSync } from 'fflate';
 import { LOADS } from '../geometry/loads';
 import type { Mesh } from '../geometry/mesh';
 import { crazyOf, FUN, SKIN_SIZE, skinPixels } from '../model/crazy';
+import { carbonPixels, meshPixels, WEAVE_SIZE } from '../model/weaves';
 import { byId, FINISHES } from '../model/options';
 import { presetById } from '../model/presets';
 import type { CarSpec, Paint } from '../model/spec';
@@ -11,6 +12,7 @@ const CRC = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k
 const crc = (b: Uint8Array) => { let c = 0xffffffff; for (const x of b) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 export const solidPng = (r: number, g: number, b: number, a = 255, size = 16): Uint8Array => png(size, Uint8Array.from({ length: size * size * 4 }, (_, i) => [r, g, b, a][i % 4]));
 export const skinPng = (id: string): Uint8Array => png(SKIN_SIZE, skinPixels(id));
+export const weavePng = (kind: 'mesh' | 'carbon'): Uint8Array => png(WEAVE_SIZE, kind === 'mesh' ? meshPixels() : carbonPixels());
 function png(size: number, rgba: Uint8Array): Uint8Array {
   const raw = new Uint8Array(size * (size * 4 + 1));
   for (let y = 0; y < size; y++) raw.set(rgba.subarray(y * size * 4, (y + 1) * size * 4), y * (size * 4 + 1) + 1);
@@ -74,9 +76,12 @@ export function buildMaterials(s: CarSpec, slug: string): Record<string, unknown
   }
   const flat = (name: string, hex: string, metallicFactor: number, roughnessFactor: number, extra: Record<string, unknown> = {}) => mat(name, { baseColorFactor: [...linear(hex), 1], metallicFactor, roughnessFactor, ...extra });
   const T: Record<string, [string, number, number]> = { chrome: ['#e8eaec', 1, 0.08], black: ['#101113', 0.3, 0.35], body: [s.paint.color, 0.3, 0.3], gold: ['#d6a23c', 1, 0.2], carbon: ['#1b1d20', 0.5, 0.28] };
-  flat('trim', ...(T[s.trimFinish] ?? T.black));
+  if (s.trimFinish === 'carbon') mat('trim', { baseColorFactor: [1, 1, 1, 1], baseColorMap: `${dir}_carbon.color.png`, metallicFactor: 0.4, roughnessFactor: 0.35, clearCoatFactor: 1, clearCoatRoughnessFactor: 0.03 });
+  else flat('trim', ...(T[s.trimFinish] ?? T.black));
+  mat('mesh', { baseColorFactor: [1, 1, 1, 1], baseColorMap: `${dir}_mesh.color.png`, metallicFactor: 0.3, roughnessFactor: 0.45 });
+  flat('chrome', '#f0f1f2', 1, 0.05); flat('lamp', '#16181b', 0.7, 0.25); flat('redlens', '#4a0206', 0.1, 0.12, { clearCoatFactor: 1 }); flat('rubber', '#0d0e0f', 0, 0.7);
   flat('black', '#131416', 0, 0.55); flat('under', '#0b0b0c', 0, 0.95); flat('interior', '#1d1e21', 0, 0.85); flat('seat', '#2a2b2f', 0, 0.75);
-  flat('tire', '#17181a', 0, 0.9); flat('rim', s.rimColor, 0.75, 0.3); flat('disc', '#9a9da1', 1, 0.35); flat('caliper', s.caliper, 0, 0.35, { clearCoatFactor: 1 });
+  flat('tire', '#17181a', 0, 0.9); flat('rim', s.rimColor, 0.9, 0.25, { clearCoatFactor: 0.7, clearCoatRoughnessFactor: 0.05 }); flat('disc', '#9a9da1', 1, 0.35); flat('caliper', s.caliper, 0, 0.35, { clearCoatFactor: 1 });
   flat('exhaust', '#d6d8da', 1, 0.15); flat('plate', '#e9ebe6', 0, 0.5); flat('signal', '#e98a1c', 0, 0.25); flat('beacon', '#1446ff', 0, 0.2, { emissiveFactor: [0.05, 0.15, 1], emissiveIntensityNits: 1500 });
   flat('headlight', '#e9eef2', 0.5, 0.12); flat('taillight', '#b00d14', 0, 0.16);
   flat('headlight_on', '#ffffff', 0, 0.2, { emissiveFactor: [1, 0.98, 0.94], emissiveIntensityNits: 15000 });
@@ -84,6 +89,7 @@ export function buildMaterials(s: CarSpec, slug: string): Record<string, unknown
   if (crazy.on) for (const [n, [hex, metal, rough, glowing]] of Object.entries(FUN) as [string, readonly [string, number, number, number?]][]) flat(n, hex, metal, rough, glowing ? { emissiveFactor: linear(hex), emissiveIntensityNits: glowing } : {});
   if (presetById(s.body).trailer) for (const [n, [hex, metal, rough]] of Object.entries(LOADS)) flat(n, hex, metal, rough);
   mat('glass', { baseColorFactor: [0.01, 0.015, 0.017, 1], metallicFactor: 0.1, roughnessFactor: 0, opacityMap: `${dir}_glass_o.data.png` }, { translucent: true, translucentBlendOp: 'PreMulAlpha', translucentRecvShadows: true, castShadows: false, doubleSided: true });
+  mat('lens', { baseColorFactor: [0.75, 0.8, 0.85, 1], metallicFactor: 0, roughnessFactor: 0.02, opacityMap: `${dir}_lens_o.data.png` }, { translucent: true, translucentBlendOp: 'PreMulAlpha', translucentRecvShadows: true, castShadows: false });
   return out;
 }
 export const glassOpacity = (s: CarSpec): number => Math.round(255 * (0.3 + s.tint * 0.62));

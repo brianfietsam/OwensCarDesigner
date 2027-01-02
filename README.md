@@ -12,6 +12,8 @@ The **Crazy** tab switches on crazy mode: bend or stretch the body, drive on don
 
 To tow in the game, load the car, add the trailer with **Spawn New**, back up until the ball is under the coupler and press L. L also lets go. Big-rig semi trailers need a fifth-wheel truck, which the app does not make.
 
+The picture button changes where the car is parked: warehouse, sunset square, desert dawn or studio. On a slow PC the app switches to simple graphics by itself; the setting is under **Garage, About**. The surroundings are CC0 panoramas from Poly Haven, packed by `@pmndrs/assets`.
+
 ## Install an exported car
 
 1. Open the BeamNG launcher, choose **Manage User Folder**, then **Open in Explorer**.
@@ -49,6 +51,7 @@ cd desktop && npm install && npm start # the Windows app, after npm run build
 | --- | --- |
 | `src/model` | Body styles, options, performance estimates, saved-car format |
 | `src/geometry` | Builds the 3D car from a spec |
+| `src/render` | Makes the preview look like a photo: surroundings, floor, paint, camera |
 | `src/beamng` | Writes the mod: soft-body structure, powertrain, mesh, materials, zip. `trailer.ts` does trailers; `kit.ts` and `tables.ts` are shared |
 | `src/ui` | 3D showroom and controls |
 | `desktop` | The Windows app: finds BeamNG, writes the mod, updates itself |

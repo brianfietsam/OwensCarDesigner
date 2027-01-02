@@ -1,6 +1,6 @@
 {
   "name": "owens-car-designer",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^6.0.3",
+    "@pmndrs/assets": "^1.7.0",
     "fflate": "^0.8.4",
     "three": "^0.188.0"
   },

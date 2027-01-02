@@ -16,6 +16,7 @@ import { checkForUpdate, install, INSTALLER, installWay, restart, startPwa, upda
 import { silhouette } from './ui/silhouette';
 import { rev } from './ui/sound';
 import { Viewer, type View } from './ui/viewer';
+import { PLACES } from './render/scenes';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const store = {
@@ -33,13 +34,13 @@ let past: CarSpec[] = [], future: CarSpec[] = [], settled = spec, timer = 0, que
 const trailer = () => presetById(spec.body).trailer, thing = () => (trailer() ? 'trailer' : 'car');
 
 let viewer: Viewer | null = null;
-try { viewer = new Viewer($('view')); } catch (e) {
+try { viewer = new Viewer($('view'), { place: store.get('place', ''), simple: store.get('simple', false), onSimple: () => { store.set('simple', true); if (!$('toast').matches('.on:has(button)')) toast('Switched to simple graphics to keep things smooth'); } }); } catch (e) {
   console.error('3D view unavailable', e);
   $('view').append(el('p', { cls: 'note', textContent: 'This browser cannot show 3D graphics. You can still design and export your car.', style: 'padding:110px 24px' } as never));
 }
 
 // Paint changes only restyle materials; everything else may move metal.
-const LOOKS = new Set<keyof CarSpec>(['paint', 'roof', 'accent', 'tint', 'rimColor', 'caliper', 'name', 'engine', 'tune', 'drive', 'gearbox', 'finalDrive', 'stiffness', 'brakes', 'abs', 'weight']);
+const LOOKS = new Set<keyof CarSpec>(['paint', 'roof', 'accent', 'tint', 'rimColor', 'caliper', 'engine', 'tune', 'drive', 'gearbox', 'finalDrive', 'stiffness', 'brakes', 'abs', 'weight']);
 function change(patch: Partial<CarSpec>, redraw = false): void {
   const wasEv = spec.engine.startsWith('ev');
   const geo = Object.keys(patch).some((k) => !LOOKS.has(k as keyof CarSpec));
@@ -85,6 +86,7 @@ function drawTools(): void {
   $('tools').replaceChildren(
     ...(installWay() ? [b('install', 'Install the app', openInstall)] : []),
     b('undo', 'Undo', () => step(true), { off: !past.length }), b('redo', 'Redo', () => step(false), { off: !future.length }),
+    b('place', 'Change the surroundings', () => { if (!viewer) return; const p = PLACES[(PLACES.indexOf(viewer.place) + 1) % PLACES.length]; viewer.park(p.id); store.set('place', p.id); toast(p.name); }),
     b('light', 'Headlights', () => { viewer?.setLights(!viewer.lightsOn); drawTools(); }, { on: !!viewer?.lightsOn }),
     ...(trailer() ? [] : [b('sound', 'Rev the engine', () => { try { rev(O.byId(O.ENGINES, spec.engine)); } catch { toast('Sound is not available here'); } })]),
     b('garage', 'Garage', openGarage),
@@ -322,7 +324,7 @@ async function saveReport(): Promise<void> {
 }
 function offerReport(): void {
   const save = el('button', { cls: 'btn go', type: 'button', textContent: 'Save problem report' });
-  const d = dialog(el('h1', { textContent: 'The app closed by itself last time' }), el('p', { textContent: 'Your car is still here. You can save a report and send it along, so this can be fixed.' }),
+  const d = dialog(el('h1', { textContent: 'The app closed by itself last time' }), el('p', { textContent: 'Your car is still here. You can save a report and send it along, so this can be fixed. Simple graphics is now on, in case the graphics card was the cause. You can turn it off under Garage, About.' }),
     el('p', { cls: 'note', textContent: 'The zip has the app log, crash files and details of this PC such as its graphics card. It stays on this PC until you share it.' }), el('div', { cls: 'row' }, save, el('button', { cls: 'btn', type: 'button', textContent: 'Not now', onclick: () => d.close() })));
   save.onclick = () => { d.close(); void saveReport(); };
 }
@@ -360,7 +362,7 @@ function openGarage(): void {
   };
   const rep = el('button', { cls: 'btn', type: 'button', textContent: 'Save problem report', onclick: () => void saveReport() });
   const d = dialog(el('h1', { textContent: 'Garage' }), grid, el('div', { cls: 'row', style: 'margin:0 0 16px' } as never, save, el('button', { cls: 'btn', type: 'button', textContent: embedded ? 'Copy car code' : 'Copy link', onclick: () => void copyCar() })),
-    el('div', { cls: 'paste' }, inp, el('button', { cls: 'btn', type: 'button', textContent: 'Open', onclick: open })), el('details', {}, el('summary', { textContent: `About Owen's Car Designer ${__VERSION__}` }), about, ...(updatable() ? [el('div', { cls: 'row' }, upd, ...(window.desktop ? [rep] : []))] : [])));
+    el('div', { cls: 'paste' }, inp, el('button', { cls: 'btn', type: 'button', textContent: 'Open', onclick: open })), el('details', {}, el('summary', { textContent: `About Owen's Car Designer ${__VERSION__}` }), about, ...(viewer ? [toggle('Simple graphics, for slow PCs', viewer.isSimple, (on) => { viewer!.setSimple(on); store.set('simple', on); })] : []), ...(updatable() ? [el('div', { cls: 'row' }, upd, ...(window.desktop ? [rep] : []))] : [])));
   draw();
 }
 
@@ -388,4 +390,4 @@ startPwa({ changed: drawTools, ready: () => toast('An update is ready', ['Restar
 const seen = 'version', last = store.get(seen, '');
 if (last && last !== __VERSION__) toast(`Updated to version ${__VERSION__}`);
 store.set(seen, __VERSION__);
-void window.desktop?.diedLastTime().then((died) => { if (died) offerReport(); });
+void window.desktop?.diedLastTime().then((died) => { if (!died) return; if (viewer && !viewer.isSimple) { viewer.setSimple(true); store.set('simple', true); } offerReport(); });
