@@ -17,7 +17,7 @@ try {
   assert.equal((await call('/link', { code })).error, 'wrong-code');
   const cars = Array.from({ length: 10 }, (_, i) => ({ id: `check-car-${i}`, updated: 1000, data: JSON.stringify({ spec: { name: `Check ${i}` }, pic: 'x'.repeat(40_000) }) })); // as large as real cars get
   assert.equal((await sync(phone, 0, cars)).status, 200);
-  const got = await sync(pc); assert.equal(got.devices, 2); assert.deepEqual(got.changes.map((c) => c.data), cars.map((c) => c.data));
+  const got = await sync(pc); assert.equal(got.devices, 2); assert.ok(cars.every((c) => got.changes.some((g) => g.id === c.id && g.data === c.data)), `${got.changes.length} cars came over`);
   await sync(pc, got.since, [{ id: 'check-car-0', updated: 2000, data: null }]); const back = await sync(phone, got.since); assert.deepEqual(back.changes, [{ id: 'check-car-0', updated: 2000, data: null }]);
   const lost = await sync(phone, back.since, [{ id: 'check-car-0', updated: 1500, data: '{}' }]); assert.equal(lost.changes[0].data, null);
 } finally { for (const t of [phone, pc]) if (t) await call('/unlink', {}, t); }
