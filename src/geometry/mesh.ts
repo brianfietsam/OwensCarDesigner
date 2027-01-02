@@ -1,11 +1,12 @@
 import type { FunMat } from '../model/crazy';
+import { WEAVE_TILE } from '../model/weaves';
 import type { LoadMat } from './loads';
 
 /** Small mesh toolkit. Everything is in BeamNG's vehicle frame: +x left, +y back, +z up, right-handed. */
 export type V3 = [number, number, number];
 export type Mat =
   | 'paint' | 'roof' | 'accent' | 'glass' | 'trim' | 'black' | 'under' | 'interior' | 'seat' | 'headlight' | 'taillight' | 'signal' | 'beacon'
-  | 'plate' | 'exhaust' | 'tire' | 'rim' | 'disc' | 'caliper' | FunMat | LoadMat;
+  | 'plate' | 'exhaust' | 'tire' | 'rim' | 'disc' | 'caliper' | 'lens' | 'lamp' | 'redlens' | 'mesh' | 'rubber' | 'chrome' | FunMat | LoadMat;
 
 export const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 export const add = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -111,7 +112,12 @@ export class Soup {
         if (w === undefined) {
           w = pos.length / 3; seen.set(key, w);
           const o = i * 9 + k * 3;
-          pos.push(t[o], t[o + 1], t[o + 2]); nor.push(nx, ny, nz); uv.push(t[o + 1] * 0.5, t[o + 2] * 0.5 + t[o] * 0.25);
+          pos.push(t[o], t[o + 1], t[o + 2]); nor.push(nx, ny, nz); 
+          // Woven and meshed materials are laid on from whichever side they face; painted patterns run on around the car.
+          const ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z);
+          const g = mat === 'mesh' || mat === 'trim' ? 1 / WEAVE_TILE[mat] : 0;
+          if (!g) uv.push(t[o + 1] * 0.5, t[o + 2] * 0.5 + t[o] * 0.25);
+          else if (ax >= ay && ax >= az) uv.push(t[o + 1] * g, t[o + 2] * g); else if (ay >= az) uv.push(t[o] * g, t[o + 2] * g); else uv.push(t[o] * g, t[o + 1] * g);
         }
         index[i * 3 + k] = w;
       }

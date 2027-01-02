@@ -41,7 +41,7 @@ export class Detailer {
   seam(dir: Dir, pts: [number, number][], w = 0.006): void {
     for (let i = 0; i + 1 < pts.length; i++) {
       const [a, b] = [pts[i], pts[i + 1]], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy), nx = (-dy / l) * (w / 2), ny = (dx / l) * (w / 2);
-      this.patch(dir, 'black', this.quadMap([[a[0] - nx, a[1] - ny], [b[0] - nx, b[1] - ny], [b[0] + nx, b[1] + ny], [a[0] + nx, a[1] + ny]]), Math.max(2, Math.ceil(l / 0.07)), 1, 0.0015);
+      this.patch(dir, 'black', this.quadMap([[a[0] - nx, a[1] - ny], [b[0] - nx, b[1] - ny], [b[0] + nx, b[1] + ny], [a[0] + nx, a[1] + ny]]), Math.max(2, Math.ceil(l / 0.03)), 1, 0.002);
     }
   }
   get shape(): Shape { return this.sh; }

@@ -4,12 +4,14 @@ import { add, lerp, Soup, type V3 } from './mesh';
 /** Builds tyre, rim and brake at wheel centre c. side is +1 on the left of the car, -1 on the right. */
 export function buildWheel(s: CarSpec, c: V3, R: number, w: number, side: 1 | -1, detail = 1): { tire: Soup; rim: Soup; brake: Soup } {
   const tire = new Soup(), rim = new Soup(), brake = new Soup();
-  const seg = Math.round(56 * detail), rr = (s.rimSize * 0.0254) / 2, h = w / 2;
+  const seg = Math.round(72 * detail), rr = (s.rimSize * 0.0254) / 2, h = w / 2;
   const knob = s.tire === 'mud' ? 0.016 : s.tire === 'allterrain' ? 0.008 : 0;
-  tire.lathe('tire', c, [
-    [-h * 0.82, rr - 0.004], [-h * 0.97, lerp(rr, R, 0.3)], [-h, lerp(rr, R, 0.6)], [-h * 0.93, lerp(rr, R, 0.88)], [-h * 0.8, R - 0.004],
-    [-h * 0.3, R], [h * 0.3, R], [h * 0.8, R - 0.004], [h * 0.93, lerp(rr, R, 0.88)], [h, lerp(rr, R, 0.6)], [h * 0.97, lerp(rr, R, 0.3)], [h * 0.82, rr - 0.004],
-  ], seg, side, knob ? (i, x, r) => (r > R * 0.93 && (i + (x > 0 ? 1 : 0)) % 2 ? r - knob : r) : undefined);
+  const side_ = (t: number) => lerp(rr, R, t), groove = (x: number): [number, number][] => (knob || s.tire === 'slick' ? [] : [[x - 0.0055, R], [x - 0.004, R - 0.006], [x + 0.004, R - 0.006], [x + 0.0055, R]]);
+  // sidewall from the inside: bead, rim guard, bulge, a ridge where the lettering sits, shoulder; then the tread with its rain grooves
+  const wall: [number, number][] = [[h * 0.82, rr - 0.004], [h * 0.95, rr + 0.004], [h * 0.965, side_(0.12)], [h * 0.95, side_(0.16)], [h * 0.985, side_(0.35)], [h, side_(0.52)], [h * 0.985, side_(0.66)], [h * 0.992, side_(0.68)], [h * 0.965, side_(0.8)], [h * 0.91, side_(0.92)], [h * 0.82, R - 0.003]];
+  const flat = [-0.52, -0.18, 0.18, 0.52].flatMap((k) => groove(k * h));
+  tire.lathe('tire', c, [...wall.map(([x, r]): [number, number] => [-x, r]), [-h * 0.7, R], ...(flat.length ? flat : [[-h * 0.3, R], [h * 0.3, R]] as [number, number][]), [h * 0.7, R], ...[...wall].reverse()], seg, side,
+    knob ? (i, x, r) => (r > R * 0.93 && (i + (x > 0 ? 1 : 0)) % 2 ? r - knob : r) : s.tire === 'slick' ? undefined : (i, x, r) => (Math.abs(x) > h * 0.68 && r > side_(0.9) && i % 3 === 0 ? r - 0.0035 : r));
 
   const style = s.rim, lipX = h * 0.86, dish = style === 'dish' ? 0.09 : style === 'steel' || style === 'beadlock' ? 0.05 : 0.018;
   rim.lathe('rim', c, [[lipX - 0.004, rr + 0.006], [lipX + 0.004, rr], [lipX, rr - 0.012], [lipX - 0.02, rr - 0.02], [-h * 0.8, rr - 0.03]], seg, side);
@@ -55,10 +57,17 @@ export function buildWheel(s: CarSpec, c: V3, R: number, w: number, side: 1 | -1
   rim.lathe('black', c, [[hubX + 0.004, 0.034], [hubX + 0.016, 0.03], [hubX + 0.018, 0.0001]], 20, side);
   ring(5, (a) => rim.lathe('disc', pt(hubX + 0.006, 0.047, a + 0.3), [[0, 0.008], [0.01, 0.007], [0.01, 0.0001]], 6, side));
 
-  const dr = rr * 0.8, dx = -h * 0.1;
-  brake.lathe('disc', c, [[dx - 0.014, 0.05], [dx - 0.014, dr], [dx + 0.014, dr], [dx + 0.014, 0.05]], 40, side);
-  const cal: V3[] = [];
-  for (let i = 0; i <= 6; i++) cal.push(pt(dx, dr * 0.86, Math.PI * (0.82 + 0.06 * i) - Math.PI));
-  brake.tube('caliper', cal, 0.036, 8);
+  // vented, drilled disc on its hub, with the caliper clamped over the front edge
+  const dr = rr * 0.8, dx = -h * 0.1, face2 = dx + 0.014;
+  brake.lathe('disc', c, [[dx - 0.014, dr * 0.5], [dx - 0.014, dr], [dx - 0.005, dr], [dx - 0.005, dr - 0.006], [dx + 0.005, dr - 0.006], [dx + 0.005, dr], [face2, dr], [face2, dr * 0.52], [face2 + 0.02, dr * 0.48], [face2 + 0.02, 0.03]], 48, side);
+  const holes = Math.round(30 * detail);
+  for (let i = 0; i < holes; i++) { const a = (i / holes) * Math.PI * 2; brake.lathe('black', pt(face2 + 0.0006, dr * (0.66 + 0.1 * (i % 3)), a), [[0, 0.0042], [0.0002, 0.0001]], 6, side); }
+  const r0 = dr * 0.66, r1 = dr * 1.045, rows: V3[][] = [], N = 10;
+  for (let i = 0; i <= N; i++) {
+    const a = Math.PI * (0.34 - 0.4 * (i / N)), e = i === 0 || i === N ? 0.8 : 1, q = (x: number, r: number) => pt(dx + x * e, lerp((r0 + r1) / 2, r, e), a);
+    rows.push([q(-0.03, r0), q(-0.03, r1), q(0.03, r1), q(0.042, r1 - 0.014), q(0.044, lerp(r0, r1, 0.45)), q(0.036, r0)]);
+  }
+  for (let i = 0; i < N; i++) for (let j = 0; j < 6; j++) { const k = (j + 1) % 6; if (side < 0) brake.quad('caliper', rows[i][j], rows[i + 1][j], rows[i + 1][k], rows[i][k]); else brake.quad('caliper', rows[i][j], rows[i][k], rows[i + 1][k], rows[i + 1][j]); }
+  for (const [r, s2] of [[rows[0], -side], [rows[N], side]] as const) for (let j = 1; j < 5; j++) if (s2 > 0) brake.tri('caliper', r[0], r[j], r[j + 1]); else brake.tri('caliper', r[0], r[j + 1], r[j]);
   return { tire, rim, brake };
 }

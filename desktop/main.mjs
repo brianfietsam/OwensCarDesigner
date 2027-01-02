@@ -69,7 +69,7 @@ async function serve(request) {
 }
 function open() {
   win = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 420, minHeight: 600, backgroundColor: '#d9d9d6', title: "Owen's Car Designer",
+    width: 1440, height: 900, minWidth: 420, minHeight: 600, backgroundColor: '#77756e', title: "Owen's Car Designer",
     webPreferences: { preload: join(import.meta.dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   // The window only ever shows the app itself. Web links go to the normal browser.

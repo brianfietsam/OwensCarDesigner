@@ -12,5 +12,5 @@ export default defineConfig(({ mode }) => ({
   define: { __VERSION__: JSON.stringify(version), __COMMIT__: JSON.stringify(commit()), __BUILT__: JSON.stringify(new Date().toISOString().slice(0, 10)) },
   plugins: mode === 'single' ? [viteSingleFile()] : [pwa()],
   publicDir: mode === 'single' ? false : 'public',
-  build: { outDir: mode === 'single' ? 'dist-single' : 'dist', chunkSizeWarningLimit: 900 },
+  build: { outDir: mode === 'single' ? 'dist-single' : 'dist', chunkSizeWarningLimit: 1700 },
 }));

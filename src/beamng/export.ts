@@ -5,7 +5,7 @@ import { byId, COLORS, ENGINES, GEARBOXES } from '../model/options';
 import { performance } from '../model/perf';
 import { presetById } from '../model/presets';
 import type { CarSpec } from '../model/spec';
-import { buildDae, buildMaterials, gamePaint, glassOpacity, skinPng, solidPng } from './files';
+import { buildDae, buildMaterials, gamePaint, glassOpacity, skinPng, solidPng, weavePng } from './files';
 import { buildJbeam } from './jbeam';
 import { buildTrailerJbeam } from './trailer';
 
@@ -30,6 +30,9 @@ export function buildMod(s: CarSpec, preview?: Uint8Array): { slug: string; file
     [`${dir}/${slug}_palette2.color.png`]: solidPng(0, 255, 0),
     [`${dir}/${slug}_palette3.color.png`]: solidPng(0, 0, 255),
     [`${dir}/${slug}_glass_o.data.png`]: solidPng(glassOpacity(s), glassOpacity(s), glassOpacity(s)),
+    [`${dir}/${slug}_lens_o.data.png`]: solidPng(14, 14, 14),
+    [`${dir}/${slug}_mesh.color.png`]: weavePng('mesh'),
+    ...(s.trimFinish === 'carbon' ? { [`${dir}/${slug}_carbon.color.png`]: weavePng('carbon') } : {}),
     [`${dir}/base.pc`]: json({ format: 2, model: slug, mainPartName: slug, parts: {}, vars: {}, paints }),
     [`${dir}/info.json`]: json({ Name: s.name, Brand: "Owen's Car Designer", Author: "Owen's Car Designer", Type: p.trailer ? 'Trailer' : 'Car', 'Body Style': p.name, Description: `${p.name} built in Owen's Car Designer`, default_pc: 'base', defaultPaintName1: 'Body', defaultPaintName2: 'Roof', defaultPaintName3: 'Accent', paints: named }),
     [`${dir}/info_base.json`]: json(p.trailer ? {
