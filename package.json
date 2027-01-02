@@ -1,6 +1,6 @@
 {
   "name": "owens-car-designer",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,6 +9,8 @@
     "build:single": "vite build --mode single",
     "preview": "vite preview",
     "test": "vitest run",
+    "garage": "node server/local.mjs",
+    "garage:build": "npx --yes esbuild@0.28.2 server/worker.mjs --minify --supported:template-literal=false",
     "lint": "eslint src test pwa --ignore-pattern pwa/sw.js"
   },
   "dependencies": {

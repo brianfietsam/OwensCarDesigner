@@ -9,12 +9,15 @@ import { axleRatio, performance as perf, tireRadius } from './model/perf';
 import { BODIES, GROUPS, PRESETS, presetById, type Group } from './model/presets';
 import { decode, encode, fromPreset, goCrazy, LIMITS, reconcile, sanitize, type CarSpec } from './model/spec';
 import { SHOWS } from './model/trailers';
+import { carsIn, plan, remove, restore, saveNew, twinOf, update } from './model/garage';
 import { changeBody, changeVariant, surprise, surpriseTrailer, variantsOf } from './model/variants';
+import { openLink, openLinked } from './ui/link';
 import { chips, el, group, options, picks, slider, swatches, toggle } from './ui/controls';
 import { ICON } from './ui/icons';
 import { checkForUpdate, install, INSTALLER, installWay, restart, startPwa, updatable } from './ui/pwa';
 import { silhouette } from './ui/silhouette';
 import { rev } from './ui/sound';
+import { garage, setGarage, linked, startSync, sync } from './ui/sync';
 import { Viewer, type View } from './ui/viewer';
 import { PLACES } from './render/scenes';
 
@@ -227,15 +230,16 @@ function drawAll(): void { shelf = null; nameBox.value = spec.name; drawTools();
 
 /* ---------- toast and dialogs ---------- */
 let toastTimer = 0;
+const toastBox = $('toast'), topDialog = () => [...document.querySelectorAll('dialog[open]')].pop();
 function toast(text: string, action?: [string, () => void]): void {
-  const t = $('toast'); t.replaceChildren(text);
+  const t = toastBox; t.replaceChildren(text);
   if (action) t.append(el('button', { type: 'button', textContent: action[0], onclick: () => { action[1](); t.classList.remove('on'); } }));
-  const host = document.querySelector('dialog[open]') ?? document.body; host.append(t); // stay above an open dialog
+  const host = topDialog() ?? document.body; host.append(t); // stay above an open dialog
   t.classList.add('on'); clearTimeout(toastTimer); toastTimer = window.setTimeout(() => t.classList.remove('on'), 4200);
 }
 function dialog(...kids: (Node | string)[]): HTMLDialogElement {
   const d = el('dialog', {}, ...kids), x = el('button', { cls: 'icon x', type: 'button', ariaLabel: 'Close', innerHTML: ICON.x, onclick: () => d.close() });
-  d.append(x); d.onclick = (e) => { if (e.target === d) d.close(); }; d.onclose = () => { document.body.append($('toast')); d.remove(); };
+  d.append(x); d.onclick = (e) => { if (e.target === d) d.close(); }; d.onclose = () => { d.remove(); if (!$('toast')) (topDialog() ?? document.body).append(toastBox); };
   document.body.append(d); d.showModal(); return d;
 }
 async function copyCar(): Promise<void> {
@@ -310,7 +314,7 @@ function openInstall(): void {
   if (installWay() === 'windows') {
     dialog(el('h1', { textContent: "Get Owen's Car Designer for Windows" }), el('p', { textContent: 'It puts your cars straight into BeamNG.drive, works without internet and updates itself.' }),
       el('ol', {}, el('li', { textContent: 'Download the installer and open it.' }), el('li', {}, 'If Windows says it protected your PC, choose ', b('More info'), ', then ', b('Run anyway'), '. It says that because the app has no paid certificate.')),
-      el('p', { cls: 'note', textContent: 'To move a saved car over, use Copy link in the Garage here and paste it in the Garage there.' }),
+      el('p', { cls: 'note', textContent: 'To bring your saved cars along, choose Link devices in the Garage here and there.' }),
       el('div', { cls: 'row' }, el('a', { cls: 'btn go', href: INSTALLER, textContent: 'Download for Windows' })));
     return;
   }
@@ -329,23 +333,38 @@ function offerReport(): void {
   save.onclick = () => { d.close(); void saveReport(); };
 }
 
-interface Saved { spec: CarSpec; pic: string }
+const ui = { dialog, toast };
+let redrawGarage: (() => void) | null = null; // while the garage is open
+/** Whether this garage is shared with another device, in one line, with the button that goes with it. */
+function linkBar(): HTMLElement {
+  const { devices, state } = linked(), bar = (text: string, label: string, fn: () => void) => el('div', { cls: 'link' }, el('p', { textContent: text }), el('button', { cls: 'btn', type: 'button', textContent: label, onclick: fn }));
+  if (state === 'out' || (devices < 2 && state === 'ok')) return bar('Link your phone and PC, and cars you save on one show up on the other.', 'Link devices', () => openLink(ui));
+  const says = { busy: 'Getting your cars…', ok: `Linked: your ${devices} devices share these cars.`, offline: 'Not online now. Your cars will be sent later.', full: 'The shared garage is full. Remove some cars.', 'no-room': 'This device is out of storage space.' }[state];
+  return bar(says, 'Devices', () => openLinked(ui));
+}
 function openGarage(): void {
-  settle();
-  const cars = (): Saved[] => store.get<Saved[]>('garage', []).map((c) => ({ spec: sanitize(c.spec), pic: /^data:image\/jpeg;base64,/.test(c.pic) ? c.pic : '' }));
-  const grid = el('div', { cls: 'cars' });
+  settle(); void sync();
+  const grid = el('div', { cls: 'cars' }), bar = el('div'), saving = el('div', { cls: 'row', style: 'margin:0 0 8px' } as never);
+  const full = () => toast('This device is out of storage space'), pic = () => viewer?.snapshot(320, 200) ?? '';
   const draw = () => {
-    const all = cars();
-    grid.replaceChildren(...all.map((c, i) => el('article', {},
+    const all = garage(), cars = carsIn(all), p = plan(all, spec), twin = twinOf(all, spec);
+    bar.replaceChildren(...(embedded ? [] : [linkBar()]));
+    grid.replaceChildren(...cars.map((c) => el('article', {},
       el('button', { cls: 'load', type: 'button', onclick: () => { replace(c.spec); d.close(); } }, el('img', { src: c.pic, alt: '' }), c.spec.name),
-      el('button', { cls: 'icon del', type: 'button', ariaLabel: `Remove ${c.spec.name}`, innerHTML: ICON.x, onclick: () => { store.set('garage', all.filter((_, j) => j !== i)); draw(); toast(`${c.spec.name} removed`, ['Undo', () => { store.set('garage', all); draw(); }]); } }))));
-    if (!all.length) grid.replaceChildren(el('p', { cls: 'note', textContent: 'No saved cars yet. Save this one to start your collection.' }));
-  };
-  const save = el('button', { cls: 'btn go', type: 'button', textContent: `Save ${spec.name}` });
-  save.onclick = () => {
-    const c: Saved = { spec, pic: viewer?.snapshot(320, 200) ?? '' };
-    if (!store.set('garage', [c, ...cars().filter((x) => x.spec.name !== spec.name)])) { toast('This browser is out of storage space'); return; }
-    draw(); toast(`${spec.name} saved`);
+      el('button', { cls: 'icon del', type: 'button', ariaLabel: `Remove ${c.spec.name}`, innerHTML: ICON.x, onclick: () => {
+        const was = garage().find((x) => x.id === c.id); if (!was) return;
+        setGarage(remove(garage(), c.id)); draw(); toast(`${c.spec.name} removed`, ['Undo', () => { if (!setGarage(restore(garage(), was))) full(); draw(); }]);
+      } }))));
+    if (!cars.length) grid.replaceChildren(el('p', { cls: 'note', textContent: 'No saved cars yet. Save this one to start your collection.' }));
+    const save = el('button', { cls: 'btn go', type: 'button', disabled: p.already, textContent: p.already ? `${p.name} is saved` : p.name === spec.name ? `Save ${spec.name}` : `Save as ${p.name}` });
+    save.onclick = () => {
+      const now = saveNew(garage(), spec, pic()); if (!setGarage(now.all)) { full(); return; }
+      if (now.name !== spec.name) { spec = { ...spec, name: now.name }; settle(); nameBox.value = spec.name; }
+      draw(); toast(`${now.name} saved`);
+    };
+    const upd = el('button', { cls: 'btn', type: 'button', textContent: `Update ${spec.name}` });
+    upd.onclick = () => { if (!setGarage(update(garage(), twin!.id, spec, pic()))) { full(); return; } draw(); toast(`${spec.name} updated`); };
+    saving.replaceChildren(save, ...(twin && !p.already ? [upd] : []));
   };
   const inp = el('input', { placeholder: 'Paste a car link or code', ariaLabel: 'Car link or code', autocomplete: 'off' });
   const open = () => { const s = decode(inp.value.trim().split('#car=').pop()!); if (!s) { toast('That is not a car code'); return; } replace(s); d.close(); };
@@ -361,8 +380,9 @@ function openGarage(): void {
     if (r === 'ready') upd.onclick = restart; else toast(r === 'current' ? 'You have the newest version' : 'Could not check. Are you online?');
   };
   const rep = el('button', { cls: 'btn', type: 'button', textContent: 'Save problem report', onclick: () => void saveReport() });
-  const d = dialog(el('h1', { textContent: 'Garage' }), grid, el('div', { cls: 'row', style: 'margin:0 0 16px' } as never, save, el('button', { cls: 'btn', type: 'button', textContent: embedded ? 'Copy car code' : 'Copy link', onclick: () => void copyCar() })),
+  const d = dialog(el('h1', { textContent: 'Garage' }), bar, grid, saving, el('div', { cls: 'row', style: 'margin:0 0 16px' } as never, el('button', { cls: 'btn', type: 'button', textContent: embedded ? 'Copy car code' : 'Copy link', onclick: () => void copyCar() })),
     el('div', { cls: 'paste' }, inp, el('button', { cls: 'btn', type: 'button', textContent: 'Open', onclick: open })), el('details', {}, el('summary', { textContent: `About Owen's Car Designer ${__VERSION__}` }), about, ...(viewer ? [toggle('Simple graphics, for slow PCs', viewer.isSimple, (on) => { viewer!.setSimple(on); store.set('simple', on); })] : []), ...(updatable() ? [el('div', { cls: 'row' }, upd, ...(window.desktop ? [rep] : []))] : [])));
+  redrawGarage = draw; d.addEventListener('close', () => { redrawGarage = null; });
   draw();
 }
 
@@ -387,6 +407,7 @@ addEventListener('hashchange', () => {
 viewer?.update(spec, true);
 drawAll();
 startPwa({ changed: drawTools, ready: () => toast('An update is ready', ['Restart', restart]), save: () => { settle(); store.set('car', spec); } });
+if (!embedded) startSync(store, { changed: () => redrawGarage?.(), arrived: (n) => { redrawGarage?.(); const text = n === 1 ? 'A car arrived in your garage' : `${n} cars arrived in your garage`; if (redrawGarage) toast(text); else toast(text, ['Show', openGarage]); } });
 const seen = 'version', last = store.get(seen, '');
 if (last && last !== __VERSION__) toast(`Updated to version ${__VERSION__}`);
 store.set(seen, __VERSION__);

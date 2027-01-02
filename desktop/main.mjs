@@ -10,7 +10,7 @@ import { buildReport, openLog } from './report.mjs';
 const { autoUpdater } = updater;
 const ORIGIN = 'app://cars', WEB = join(import.meta.dirname, 'web'), HOUR = 60 * 60_000, MAX_MOD = 200 * 1024 * 1024;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png' };
-const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'";
+const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https://owens-car-garage.brianfietsam9267.workers.dev; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 crashReporter.start({ uploadToServer: false }); // keeps crash files on this PC only
