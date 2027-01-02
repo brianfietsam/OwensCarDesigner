@@ -46,78 +46,69 @@ describe('versions of one car', () => {
 });
 
 /* ---------- the real worker, on SQLite ---------- */
-interface Garage { sql: { prepare(q: string): { all(): Record<string, unknown>[] } }; fetch(url: string, init: RequestInit): Promise<Response> }
+interface Garage { sql: { exec(q: string): void }; fetch(url: string, init: RequestInit): Promise<Response> }
 let server: Garage;
-const OTHER = 'b'.repeat(64);
-const call = async (path: string, body: unknown, token = '', ip = '1.1.1.1') => { const r = await server.fetch(`https://g.test${path}`, { method: 'POST', body: JSON.stringify(body), headers: { 'cf-connecting-ip': ip, authorization: `Bearer ${token}` } }); return { status: r.status, body: (await r.json()) as { token: string; code: string; error: string; since: number; more: boolean; changes: Change[] } }; };
-const open = async () => (await call('/new', {})).body.token;
-const codeOf = async (token: string) => (await call('/code', {}, token)).body.code;
-const invite = async (token: string) => (await call('/link', { code: await codeOf(token) })).body.token;
+const call = async (body: unknown, ip = '1.1.1.1') => { const r = await server.fetch('https://g.test/sync', { method: 'POST', body: JSON.stringify(body), headers: { 'cf-connecting-ip': ip } }); return { status: r.status, body: (await r.json()) as { error: string; since: number; more: boolean; changes: Change[] } }; };
+const PIC = 'data:image/jpeg;base64,AAAA';
+let devices = 0;
 class Device {
-  all: Saved[] = []; since = 0;
-  constructor(public token: string) {}
+  all: Saved[] = []; since = 0; ip = `10.0.0.${devices++}`;
   async sync(): Promise<number> {
     let added = 0;
-    for (let i = 0; i < 99; i++) { const sent = outgoing(this.all, 10), r = await call('/sync', { since: this.since, changes: sent }, this.token); expect(r.status).toBe(200); const n = takeIn(this.all, sent, r.body.changes); this.all = n.all; this.since = r.body.since; added += n.added; if (!r.body.more && !this.all.some((c) => c.dirty)) return added; }
+    for (let i = 0; i < 99; i++) { const sent = outgoing(this.all, 10), r = await call({ since: this.since, changes: sent }, this.ip); expect(r.status).toBe(200); const n = takeIn(this.all, sent, r.body.changes); this.all = n.all; this.since = r.body.since; added += n.added; if (!r.body.more && !this.all.some((c) => c.dirty)) return added; }
     throw new Error('never settles');
   }
-  save(c: CarSpec) { this.all = saveNew(this.all, c, 'data:image/jpeg;base64,AAAA').all; }
+  save(c: CarSpec) { this.all = saveNew(this.all, c, PIC).all; }
 }
+const specs = (d: Device) => carsIn(d.all).map((c) => c.spec);
 beforeEach(() => { server = (local as { localGarage(): Garage }).localGarage(); });
 
 describe('the online garage', () => {
-  it('brings cars from the phone to the PC, edits and removals too', async () => {
-    const token = await open(), phone = new Device(token), pc = new Device(await invite(token));
-    phone.save(car('Falcon')); phone.save(car('Falcon', 1.3)); await phone.sync();
-    expect(await pc.sync()).toBe(2); expect(names(pc.all)).toEqual(['Falcon V1', 'Falcon V2']); expect(carsIn(pc.all)).toEqual(carsIn(phone.all)); expect(await pc.sync()).toBe(0);
+  it('brings cars from the phone to the PC, edits and removals too, without any setup', async () => {
+    const phone = new Device(), pc = new Device(); phone.save(car('Falcon')); phone.save(car('Falcon', 1.3)); await phone.sync();
+    expect(await pc.sync()).toBe(2); expect(names(pc.all)).toEqual(['Falcon V1', 'Falcon V2']); expect(specs(pc)).toEqual(specs(phone)); expect(await pc.sync()).toBe(0);
     pc.all = remove(pc.all, carsIn(pc.all).find((c) => c.spec.name === 'Falcon V2')!.id); await pc.sync(); await phone.sync(); expect(names(phone.all)).toEqual(['Falcon V1']); expect(phone.all).toHaveLength(1);
   });
+  it('sends no pictures, and keeps our own when only the name changes', async () => {
+    const a = new Device(), b = new Device(); a.save(car('Falcon')); await a.sync(); expect(JSON.stringify((await call({ since: 0, changes: [] })).body)).not.toContain('data:image');
+    await b.sync(); expect(carsIn(b.all)[0].pic).toBe(''); b.save(car('Falcon', 1.4)); await b.sync(); await a.sync();
+    expect(Object.fromEntries(carsIn(a.all).map((c) => [c.spec.name, c.pic]))).toEqual({ 'Falcon V1': PIC, 'Falcon V2': '' });
+  });
   it('settles the same name made on two devices, and drops exact copies', async () => {
-    const token = await open(), a = new Device(token), b = new Device(token);
+    const a = new Device(), b = new Device();
     a.save(car('Falcon')); a.save(car('Comet')); b.save(car('Falcon', 1.4)); b.save(car('Comet')); await a.sync();
     for (let i = 0; i < 3; i++) { await b.sync(); await a.sync(); }
-    expect(names(a.all)).toEqual(['Comet', 'Falcon V1', 'Falcon V2']); expect(carsIn(b.all)).toEqual(carsIn(a.all));
-    expect(tidy(a.all)).toEqual(a.all);
+    expect(names(a.all)).toEqual(['Comet', 'Falcon V1', 'Falcon V2']); expect(specs(b)).toEqual(specs(a)); expect(tidy(a.all)).toEqual(a.all);
   });
   it('lets the newest edit win, whichever arrives first', async () => {
-    const token = await open(), a = new Device(token), b = new Device(token); a.save(car('Falcon')); await a.sync(); await b.sync(); const { id } = a.all[0], now = Date.now();
+    const a = new Device(), b = new Device(); a.save(car('Falcon')); await a.sync(); await b.sync(); const { id } = a.all[0], now = Date.now();
     b.all = update(b.all, id, car('Falcon', 2), '', now + 9000); a.all = update(a.all, id, car('Falcon', 1.5), '', now + 5000); await b.sync(); await a.sync(); await b.sync();
-    for (const d of [a, b]) expect(carsIn(d.all)[0].spec.tune).toBe(2);
+    for (const d of [a, b]) expect(specs(d)[0].tune).toBe(2);
   });
   it('sends large garages in parts', async () => {
-    const token = await open(), a = new Device(token), b = new Device(token); for (let i = 0; i < 47; i++) a.save(car(`Car ${i}`, 1 + i / 100));
-    await a.sync(); expect(await b.sync()).toBe(47); expect(names(b.all)).toEqual(names(a.all));
+    const a = new Device(), b = new Device(); for (let i = 0; i < 230; i++) a.save(car(`Car ${i}`, 1 + i / 1000));
+    await a.sync(); expect(await b.sync()).toBe(230); expect(names(b.all)).toEqual(names(a.all));
   });
-  it('keeps garages apart', async () => {
-    const a = new Device(await open()), b = new Device(await open()); a.save(car('Falcon')); await a.sync(); expect(await b.sync()).toBe(0);
-    const { id } = a.all[0]; expect((await call('/sync', { since: 0, changes: [{ id, updated: 9e13, data: null }] }, b.token)).status).toBe(200); await a.sync(); expect(names(a.all)).toEqual(['Falcon']);
+  it('sends everything again after the database was put back', async () => {
+    const a = new Device(), b = new Device(); a.save(car('Falcon')); await a.sync(); await b.sync(); const rows = (await call({ since: 0, changes: [] })).body.changes;
+    a.all = remove(a.all, a.all[0].id); a.save(car('Comet')); await a.sync(); await b.sync(); expect(names(b.all)).toEqual(['Comet']);
+    server.sql.exec('DELETE FROM cars; UPDATE counter SET seq = 0'); await call({ since: 0, changes: rows });
+    await b.sync(); expect(names(b.all)).toContain('Falcon');
   });
-  it('links with a code that works once, and only for a while', async () => {
-    const token = await open(), code = await codeOf(token); expect(code).toMatch(/^[A-HJKMNP-Z2-9]{8}$/);
-    expect((await call('/link', { code })).status).toBe(200); expect((await call('/link', { code })).body.error).toBe('wrong-code');
-    const first = await codeOf(token), second = await codeOf(token); expect((await call('/link', { code: first })).status).toBe(403); expect((await call('/link', { code: second })).status).toBe(200);
-    const late = await codeOf(token); vi.useFakeTimers({ now: Date.now() + 11 * 60_000 }); expect((await call('/link', { code: late })).status).toBe(403); vi.useRealTimers();
-    for (const bad of [null, 5, 'x'.repeat(21)]) expect((await call('/link', { code: bad })).status).toBe(400);
-    for (const t of ['', OTHER]) for (const path of ['/sync', '/code', '/unlink']) expect((await call(path, { since: 0, changes: [] }, t)).status).toBe(401);
+  it('refuses pictures, damage and a full garage', async () => {
+    const c = (id: string, data: unknown = '{"spec":{}}', updated: unknown = 1) => ({ id, updated, data }); let n = 0;
+    const put = (...changes: unknown[]) => call({ since: 0, changes }, `ip ${n++}`);
+    for (const bad of [c('x'), c('abcdefgh', 5), c('abcdefgh', 'nonsense'), c('abcdefgh', '{}'), c('abcdefgh', `{"spec":{},"pic":"${PIC}"}`), c('abcdefgh', `{"spec":{"a":"${'x'.repeat(5000)}"}}`), c('abcdefgh', undefined, '1'), null]) expect((await put(bad)).status).toBe(400);
+    expect((await put(...Array.from({ length: 11 }, (_, i) => c(`car-000${i}`)))).status).toBe(400); expect((await call(7)).status).toBe(400);
+    for (let k = 0; k < 100; k++) expect((await put(...Array.from({ length: 10 }, (_, i) => c(`car-${1000 + k * 10 + i}`)))).status).toBe(200);
+    const now = Date.now(); expect((await put(c('one-too-many'))).body.error).toBe('full'); expect((await put(c('car-1000', undefined, 2))).status).toBe(200); expect((await put(c('car-1000', null, now))).status).toBe(200); expect((await put(c('fits-again'))).status).toBe(200);
   });
-  it('stores neither codes nor tokens as they are', async () => {
-    const token = await open(), code = await codeOf(token), all = JSON.stringify(['garages', 'devices', 'codes', 'tries'].map((t) => server.sql.prepare(`SELECT * FROM ${t}`).all())); expect(all).not.toContain(code); expect(all).not.toContain(token);
+  it('does not let a wrong clock win forever', async () => {
+    await call({ since: 0, changes: [{ id: 'same-car-1', updated: 9e13, data: null }] }); expect((await call({ since: 0, changes: [] })).body.changes[0].updated).toBeLessThan(Date.now() + 2 * 86_400_000);
   });
-  it('slows down guessing, and lets go later', async () => {
-    const code = await codeOf(await open()); for (let i = 0; i < 20; i++) expect((await call('/link', { code: 'AAAAAAAA' })).status).toBe(403);
-    expect((await call('/link', { code })).status).toBe(429); expect((await call('/link', { code }, '', '2.2.2.2')).status).toBe(200);
-    vi.useFakeTimers({ now: Date.now() + 16 * 60_000 }); expect((await call('/link', { code })).status).toBe(403); vi.useRealTimers();
-  });
-  it('refuses bad or oversized cars and a full garage', async () => {
-    const token = await open(), c = (id: string, data: unknown = '{}', updated: unknown = 1) => ({ id, updated, data }), put = (...changes: unknown[]) => call('/sync', { since: 0, changes }, token);
-    for (const bad of [c('x'), c('abcdefgh', 5), c('abcdefgh', 'x'.repeat(64_001)), c('abcdefgh', '{}', '1'), null]) expect((await put(bad)).status).toBe(400);
-    expect((await put(...Array.from({ length: 11 }, (_, i) => c(`car-0000${i}`)))).status).toBe(400); expect((await call('/sync', 7, token)).status).toBe(400); expect((await call('/toString', {})).status).toBe(404);
-    for (let k = 0; k < 30; k++) expect((await put(...Array.from({ length: 10 }, (_, i) => c(`car-${1000 + k * 10 + i}`)))).status).toBe(200);
-    expect((await put(c('one-too-many'))).body.error).toBe('full'); expect((await put(c('car-1000', '{"a":1}', 2))).status).toBe(200);
-  });
-  it('keeps the garage until the last device leaves', async () => {
-    const a = new Device(await open()); a.save(car('Falcon')); await a.sync(); const b = new Device(await invite(a.token)); await codeOf(a.token);
-    await call('/unlink', {}, a.token); expect((await call('/sync', { since: 0, changes: [] }, a.token)).status).toBe(401); expect(await b.sync()).toBe(1);
-    await call('/unlink', {}, b.token); for (const t of ['garages', 'devices', 'codes', 'cars']) expect(server.sql.prepare(`SELECT * FROM ${t}`).all()).toEqual([]);
+  it('slows down floods from one address, for an hour', async () => {
+    const put = (i: number, ip?: string) => call({ since: 0, changes: [{ id: 'same-car-1', updated: i, data: null }] }, ip);
+    for (let i = 0; i < 300; i++) await put(i); expect((await put(301)).status).toBe(429); expect((await put(302, '2.2.2.2')).status).toBe(200); expect((await call({ since: 0, changes: [] })).status).toBe(200);
+    vi.useFakeTimers({ now: Date.now() + 61 * 60_000 }); expect((await put(303)).status).toBe(200); vi.useRealTimers();
   });
 });

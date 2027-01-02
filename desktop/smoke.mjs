@@ -17,26 +17,23 @@ const [mode, exe, feed] = process.argv.slice(2), { version } = JSON.parse(readFi
 const local = mkdtempSync(join(tmpdir(), 'localappdata-')), errors = [];
 const launch = async () => {
   const app = await _electron.launch({ ...(exe ? { executablePath: exe, args: [] } : { args: [import.meta.dirname, '--no-sandbox'] }), env: { ...process.env, LOCALAPPDATA: local } });
-  const page = await app.firstWindow(); page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.waitForSelector('#tabs button'); return { app, page };
+  const page = await app.firstWindow(); page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error' && !m.location().url.includes('owens-car-garage')) errors.push(m.text()); /* being offline is fine */ });
+  await useLocalGarage(page); await page.waitForSelector('#tabs button'); return { app, page };
 };
 const about = async (page) => { await page.getByLabel('Garage').click(); await page.locator('summary').click(); return (await page.locator('.about').innerText()).replace(/\s+/g, ' '); };
 const processes = () => process.platform !== 'win32' ? '' : execFileSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='OwensCarDesigner.exe'\" | ForEach-Object { '{0} parent {1} {2}' -f $_.ProcessId, $_.ParentProcessId, ([regex]::Match($_.CommandLine, '--type=[a-z-]+|--utility-sub-type=\S+').Value) }"]).toString().trim().replace(/\r?\n/g, ' | ');
 const send = (page) => page.locator('#go .go').click();
 
 /** The app talks to the online garage's real address, so its security rules are tested too. The answers come from the same worker, run here. */
-async function linkTest(page) {
-  const garage = localGarage(), call = async (path, body, token = '') => (await garage.fetch(`http://x${path}`, { method: 'POST', body: JSON.stringify(body), headers: { authorization: `Bearer ${token}` } })).json();
-  await page.route('https://owens-car-garage.*/**', async (route) => { const q = route.request(), a = await garage.fetch(q.url(), { method: q.method(), headers: q.headers(), ...(q.postData() ? { body: q.postData() } : {}) }); await route.fulfill({ status: a.status, headers: Object.fromEntries(a.headers), body: await a.text() }); });
-  const phone = (await call('/new', {})).token, { code } = await call('/code', {}, phone);
-  await page.getByLabel('Garage').click(); await page.getByRole('button', { name: 'Link devices' }).click();
-  await page.getByLabel('Code from the other device').fill(code.toLowerCase()); await page.getByRole('button', { name: 'Link', exact: true }).click(); await page.getByText('Linked: your 2 devices share these cars.').waitFor();
-  const car = (id, name, tune) => ({ id, updated: Date.now(), data: JSON.stringify({ spec: { body: 'sedan', name, tune }, pic: '', at: Date.now() }) });
-  await call('/sync', { since: 0, changes: [car('phone-car-1', 'Phone Car', 1), car('phone-car-2', 'Phone Car', 1.5)] }, phone);
-  await page.evaluate(() => window.dispatchEvent(new Event('focus'))); // as when the player comes back to the app
+const garage = localGarage();
+const useLocalGarage = (page) => page.route('https://owens-car-garage.*/**', async (route) => { const q = route.request(), a = await garage.fetch(q.url(), { method: q.method(), headers: q.headers(), ...(q.postData() ? { body: q.postData() } : {}) }); await route.fulfill({ status: a.status, headers: Object.fromEntries(a.headers), body: await a.text() }); });
+async function garageTest(page) {
+  const car = (id, name, tune) => ({ id, updated: Date.now(), data: JSON.stringify({ spec: { body: 'sedan', name, tune }, at: Date.now() }) });
+  assert.equal((await garage.fetch('http://x/sync', { method: 'POST', body: JSON.stringify({ since: 0, changes: [car('phone-car-1', 'Phone Car', 1), car('phone-car-2', 'Phone Car', 1.5)] }) })).status, 200);
+  await page.getByLabel('Garage').click(); await page.evaluate(() => window.dispatchEvent(new Event('focus'))); // as when the player comes back to the app
   for (const name of ['Phone Car V1', 'Phone Car V2']) await page.getByRole('button', { name, exact: true }).waitFor();
-  await page.screenshot({ path: 'smoke-garage.png' }); await page.getByRole('button', { name: 'Devices' }).click(); await page.getByRole('button', { name: 'Unlink this device' }).click();
-  await page.getByRole('button', { name: 'Link devices' }).waitFor(); await page.getByLabel('Close').click(); await page.unroute('https://owens-car-garage.*/**');
+  await page.waitForFunction(() => [...document.querySelectorAll('.cars img')].every((i) => i.src.startsWith('data:image/jpeg'))); // drawn here
+  await page.screenshot({ path: 'smoke-garage.png' }); await page.getByLabel('Close').click();
 }
 
 async function appTest() {
@@ -60,10 +57,11 @@ async function appTest() {
     await send(page); await page.getByText('Close the game and send it again').waitFor(); await done;
     await send(page); await page.getByText('Smoke Test is in BeamNG.drive').waitFor(); await page.getByLabel('Close').click();
   }
-  await linkTest(page);
+  await garageTest(page);
   const info = await about(page); console.log(info); assert.match(info, /Windows app/); if (exe) assert.ok(info.includes(version));
   await page.getByLabel('Close').click();
 
+  await page.unroute('https://owens-car-garage.*/**'); // a crashed page cannot answer its requests
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer()); // the app must come back by itself
   let back = ''; for (let i = 0; i < 40 && back !== 'Smoke Test'; i++) { await wait(500); back = await app.evaluate(({ BrowserWindow }) => Promise.race([BrowserWindow.getAllWindows()[0].webContents.executeJavaScript("document.querySelector('#tabs button') ? document.querySelector('#name').value : ''").catch(() => ''), new Promise((r) => setTimeout(r, 2000, ''))])); }
   assert.equal(back, 'Smoke Test');

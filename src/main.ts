@@ -9,15 +9,14 @@ import { axleRatio, performance as perf, tireRadius } from './model/perf';
 import { BODIES, GROUPS, PRESETS, presetById, type Group } from './model/presets';
 import { decode, encode, fromPreset, goCrazy, LIMITS, reconcile, sanitize, type CarSpec } from './model/spec';
 import { SHOWS } from './model/trailers';
-import { carsIn, plan, remove, restore, saveNew, twinOf, update } from './model/garage';
+import { type Car, carsIn, plan, remove, restore, saveNew, twinOf, update } from './model/garage';
 import { changeBody, changeVariant, surprise, surpriseTrailer, variantsOf } from './model/variants';
-import { openLink, openLinked } from './ui/link';
 import { chips, el, group, options, picks, slider, swatches, toggle } from './ui/controls';
 import { ICON } from './ui/icons';
 import { checkForUpdate, install, INSTALLER, installWay, restart, startPwa, updatable } from './ui/pwa';
 import { silhouette } from './ui/silhouette';
 import { rev } from './ui/sound';
-import { garage, setGarage, linked, startSync, sync } from './ui/sync';
+import { garage, setGarage, startSync, sync, syncState } from './ui/sync';
 import { Viewer, type View } from './ui/viewer';
 import { PLACES } from './render/scenes';
 
@@ -314,7 +313,7 @@ function openInstall(): void {
   if (installWay() === 'windows') {
     dialog(el('h1', { textContent: "Get Owen's Car Designer for Windows" }), el('p', { textContent: 'It puts your cars straight into BeamNG.drive, works without internet and updates itself.' }),
       el('ol', {}, el('li', { textContent: 'Download the installer and open it.' }), el('li', {}, 'If Windows says it protected your PC, choose ', b('More info'), ', then ', b('Run anyway'), '. It says that because the app has no paid certificate.')),
-      el('p', { cls: 'note', textContent: 'To bring your saved cars along, choose Link devices in the Garage here and there.' }),
+      el('p', { cls: 'note', textContent: 'Your saved cars show up there by themselves.' }),
       el('div', { cls: 'row' }, el('a', { cls: 'btn go', href: INSTALLER, textContent: 'Download for Windows' })));
     return;
   }
@@ -333,24 +332,34 @@ function offerReport(): void {
   save.onclick = () => { d.close(); void saveReport(); };
 }
 
-const ui = { dialog, toast };
 let redrawGarage: (() => void) | null = null; // while the garage is open
-/** Whether this garage is shared with another device, in one line, with the button that goes with it. */
-function linkBar(): HTMLElement {
-  const { devices, state } = linked(), bar = (text: string, label: string, fn: () => void) => el('div', { cls: 'link' }, el('p', { textContent: text }), el('button', { cls: 'btn', type: 'button', textContent: label, onclick: fn }));
-  if (state === 'out' || (devices < 2 && state === 'ok')) return bar('Link your phone and PC, and cars you save on one show up on the other.', 'Link devices', () => openLink(ui));
-  const says = { busy: 'Getting your cars…', ok: `Linked: your ${devices} devices share these cars.`, offline: 'Not online now. Your cars will be sent later.', full: 'The shared garage is full. Remove some cars.', 'no-room': 'This device is out of storage space.' }[state];
-  return bar(says, 'Devices', () => openLinked(ui));
+const SYNC_SAYS = { off: '', busy: 'Getting the newest cars…', ok: 'Everyone who uses this app shares this garage. Saved and removed cars change for everyone.', offline: 'Not online now. Your cars will be sent later.', full: 'The shared garage is full. Remove some cars.', 'no-room': 'This device is out of storage space.' };
+/** Cars from other devices come without a picture, so draw one here when it scrolls into view. */
+const drawn = new Map<string, string>(), lookOf = (s: CarSpec) => JSON.stringify({ ...s, name: '' });
+function picture(c: Car): HTMLImageElement {
+  const key = lookOf(c.spec), img = el('img', { src: c.pic || (drawn.get(key) ?? ''), alt: '' });
+  if (!c.pic && !drawn.has(key) && viewer) { (img as HTMLImageElement & { car?: CarSpec }).car = c.spec; toDraw.observe(img); }
+  return img;
+}
+const queue = new Set<HTMLImageElement>(); let drawing = 0;
+const toDraw = new IntersectionObserver((seen) => { for (const e of seen) { const img = e.target as HTMLImageElement; if (e.isIntersecting) queue.add(img); else queue.delete(img); } drawing ||= window.setTimeout(drawNext, 50); });
+/** One at a time with pauses, so the garage stays smooth. */
+function drawNext(): void {
+  drawing = 0; const [img] = queue; if (!img) return;
+  queue.delete(img); toDraw.unobserve(img);
+  const s = (img as HTMLImageElement & { car?: CarSpec }).car!;
+  if (img.isConnected && viewer) { const key = lookOf(s); if (!drawn.has(key)) drawn.set(key, viewer.thumb(s, spec, 320, 200)); img.src = drawn.get(key)!; }
+  if (queue.size) drawing = window.setTimeout(drawNext, 50);
 }
 function openGarage(): void {
   settle(); void sync();
-  const grid = el('div', { cls: 'cars' }), bar = el('div'), saving = el('div', { cls: 'row', style: 'margin:0 0 8px' } as never);
+  const grid = el('div', { cls: 'cars' }), bar = el('p', { cls: 'note' }), saving = el('div', { cls: 'row', style: 'margin:0 0 8px' } as never);
   const full = () => toast('This device is out of storage space'), pic = () => viewer?.snapshot(320, 200) ?? '';
   const draw = () => {
     const all = garage(), cars = carsIn(all), p = plan(all, spec), twin = twinOf(all, spec);
-    bar.replaceChildren(...(embedded ? [] : [linkBar()]));
+    bar.textContent = SYNC_SAYS[syncState()];
     grid.replaceChildren(...cars.map((c) => el('article', {},
-      el('button', { cls: 'load', type: 'button', onclick: () => { replace(c.spec); d.close(); } }, el('img', { src: c.pic, alt: '' }), c.spec.name),
+      el('button', { cls: 'load', type: 'button', onclick: () => { replace(c.spec); d.close(); } }, picture(c), c.spec.name),
       el('button', { cls: 'icon del', type: 'button', ariaLabel: `Remove ${c.spec.name}`, innerHTML: ICON.x, onclick: () => {
         const was = garage().find((x) => x.id === c.id); if (!was) return;
         setGarage(remove(garage(), c.id)); draw(); toast(`${c.spec.name} removed`, ['Undo', () => { if (!setGarage(restore(garage(), was))) full(); draw(); }]);
@@ -407,7 +416,7 @@ addEventListener('hashchange', () => {
 viewer?.update(spec, true);
 drawAll();
 startPwa({ changed: drawTools, ready: () => toast('An update is ready', ['Restart', restart]), save: () => { settle(); store.set('car', spec); } });
-if (!embedded) startSync(store, { changed: () => redrawGarage?.(), arrived: (n) => { redrawGarage?.(); const text = n === 1 ? 'A car arrived in your garage' : `${n} cars arrived in your garage`; if (redrawGarage) toast(text); else toast(text, ['Show', openGarage]); } });
+startSync(store, embedded ? null : { changed: () => redrawGarage?.(), arrived: (n) => { redrawGarage?.(); const text = n === 1 ? 'A car arrived in your garage' : `${n} cars arrived in your garage`; if (redrawGarage) toast(text); else toast(text, ['Show', openGarage]); } });
 const seen = 'version', last = store.get(seen, '');
 if (last && last !== __VERSION__) toast(`Updated to version ${__VERSION__}`);
 store.set(seen, __VERSION__);
