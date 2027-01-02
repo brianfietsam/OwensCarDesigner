@@ -34,7 +34,7 @@ let past: CarSpec[] = [], future: CarSpec[] = [], settled = spec, timer = 0, que
 const trailer = () => presetById(spec.body).trailer, thing = () => (trailer() ? 'trailer' : 'car');
 
 let viewer: Viewer | null = null;
-try { viewer = new Viewer($('view'), { place: store.get('place', ''), simple: store.get('simple', false), onSimple: () => { store.set('simple', true); toast('Switched to simple graphics to keep things smooth'); } }); } catch (e) {
+try { viewer = new Viewer($('view'), { place: store.get('place', ''), simple: store.get('simple', false), onSimple: () => { store.set('simple', true); if (!$('toast').matches('.on:has(button)')) toast('Switched to simple graphics to keep things smooth'); } }); } catch (e) {
   console.error('3D view unavailable', e);
   $('view').append(el('p', { cls: 'note', textContent: 'This browser cannot show 3D graphics. You can still design and export your car.', style: 'padding:110px 24px' } as never));
 }

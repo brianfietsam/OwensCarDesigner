@@ -38,7 +38,7 @@ export class Viewer {
   private mats = new Map<Mat, THREE.MeshPhysicalMaterial>();
   private size = 4.6; private tall = 1.4; private sun = new THREE.DirectionalLight('#fff', 1.1); private midZ = 0.6; private midY = 0;
   private goal: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
-  private dirty = true; private still = 0; private last = 0; private slow = 0; private bump = 0; private boing = false;
+  private dirty = true; private still = 0; private last = 0; private slow = 0; private drew = false; private bump = 0; private boing = false;
   private skins = new Map<string, THREE.DataTexture>();
   lightsOn = false;
   model: CarModel | null = null;
@@ -47,6 +47,10 @@ export class Viewer {
   constructor(private host: HTMLElement, private o: { place?: string; /** skip the costly effects, for graphics cards that choke on them */ simple?: boolean; /** called when it switched to the simple picture by itself */ onSimple?: () => void } = {}) {
     this.simple = !!o.simple;
     this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false });
+    if (o.onSimple && !this.simple) { // no graphics card at all: the processor draws every pixel
+      const gl = this.renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+      this.simple = /swiftshader|llvmpipe|basic render|software/i.test(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)));
+    }
     this.renderer.setPixelRatio(this.ratio());
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.shadowMap.enabled = true;
@@ -90,11 +94,11 @@ export class Viewer {
     if (on === this.simple) return;
     this.simple = on; this.photo.dispose(); this.photo = new Photo(this.renderer, on); this.resize(); this.park(this.place.id);
   }
-  /** If turning the car stutters for a while, drop to the simple picture. */
+  /** If drawing stutters for a couple of seconds in all, drop to the simple picture. */
   private pace(): void {
     const now = performance.now(), gap = now - this.last; this.last = now;
-    if (this.simple || !this.o.onSimple || this.still > 0 || gap > 1000) { this.slow = 0; return; }
-    this.slow = gap > 75 ? this.slow + 1 : Math.max(0, this.slow - 2);
+    if (this.simple || !this.o.onSimple || !this.drew) return; // after a pause the gap says nothing
+    this.slow = gap > 75 ? this.slow + Math.min(3, gap / 75) : Math.max(0, this.slow - 2); // capped, because the first frame is always slow
     if (this.slow > 25) { this.slow = 0; console.warn('3D view is slow, switching to simple graphics'); this.setSimple(true); this.o.onSimple(); }
   }
 
@@ -234,8 +238,8 @@ export class Viewer {
     }
     if (this.bump > 0) { this.bump = Math.max(0, this.bump - (this.boing ? 0.03 : 0.06)); const q = Math.sin(this.bump * Math.PI * (this.boing ? 6 : 2)) * this.bump; this.car.position.y = this.boing ? 0 : Math.max(-0.008, q * 0.012); this.car.scale.set(1 - q * (this.boing ? 0.05 : 0), 1, 1 + q * (this.boing ? 0.1 : 0)); this.dirty = true; }
     if (this.ctl.update()) this.dirty = true;
-    if (this.dirty) { this.dirty = false; this.still = 0; } else if (++this.still < 3 || this.photo.done) return; // hold for a moment before refining
-    this.pace();
+    if (this.dirty) { this.dirty = false; this.still = 0; } else if (++this.still < 3 || this.photo.done) { this.drew = false; return; } // hold for a moment before refining
+    this.pace(); this.drew = true;
     this.expose(this.still === 0);
   }
 
